@@ -139,7 +139,16 @@ sql/analysis/create_chain_prices.sql
 
 ### `price_comparison`
 
-**14,816 rows**
+> **Update 2026-11-29.** The project now loads eight chains and this table
+> covers all of them: a product is comparable when any two chains price it.
+> New columns `chain_count` and `cheapest_chain_ids` (every chain at the
+> lowest price), and `cheapest_chain` joins their names (no more
+> `All three`). Per-chain prices are read from `chain_prices`; the three
+> price columns below are kept, filled for those three chains, for older
+> scripts. `grocery.chains` names every chain (`sql/15_chains.sql`). The
+> description below is the original three-chain version.
+
+**14,816 rows** (three chains, before the 2026-11-29 update)
 
 This is the main table for exact product price comparison.
 

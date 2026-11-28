@@ -44,7 +44,7 @@ def client():
         "seconds_per_batch": STEPS,
         "JOIN grocery.etl_steps AS s ON s.step_id = b.step_id": BATCHES,
         "DISTINCT ON (s.chain, s.extract_type)": PREVIOUS,
-        "in_all_three_chains": [(61_388, 14_366, 6_012)],
+        "in_three_or_more_chains": [(61_388, 14_366, 6_012)],
         "GROUP BY ph.chain_id": [CHAIN_DATA],
     })
     app = create_app(config=make_config(), model=TestModel())
@@ -71,7 +71,7 @@ def test_database_health_reports_size_connections_and_tables(client) -> None:
 def test_data_breakdown_explains_the_price_rows_per_chain(client) -> None:
     body = client.get("/api/admin/data").json()
 
-    assert (body["products"], body["comparable_products"], body["in_all_three_chains"]) == (61_388, 14_366, 6_012)
+    assert (body["products"], body["comparable_products"], body["in_three_or_more_chains"]) == (61_388, 14_366, 6_012)
     shufersal = body["chains"][0]
     assert shufersal["chain"] == "Shufersal"
     assert (shufersal["stores_with_prices"], shufersal["current_prices"]) == (402, 2_326_435)

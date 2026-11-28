@@ -36,7 +36,10 @@ def test_apply_schema_runs_the_files_in_order() -> None:
     assert "DROP TABLE grocery.product_prices" in executed[conversion]
     # Per-chain names and external data come after the products table exists.
     assert "grocery.product_chain_names" in executed[migrate.SCHEMA_FILES.index("13_product_chain_names.sql")]
-    assert "grocery.product_external_data" in executed[-1]
+    assert "grocery.product_external_data" in executed[migrate.SCHEMA_FILES.index("14_product_external_data.sql")]
+    # The chains table and the new price_comparison columns come after the analytics layer.
+    assert "CREATE TABLE IF NOT EXISTS grocery.chains" in executed[-1]
+    assert "ADD COLUMN IF NOT EXISTS cheapest_chain_ids" in executed[-1]
 
 
 def test_reader_role_gets_only_select_and_a_read_only_default() -> None:

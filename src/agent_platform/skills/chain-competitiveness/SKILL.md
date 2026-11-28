@@ -13,14 +13,16 @@ cheapest", "is Rami Levy really cheaper", "which chain wins on dairy".
 ## Procedure
 
 **1. Get the overall picture.** Call `cheapest_chain_summary`. By default it
-covers every comparable product, meaning products stocked by at least two
-chains.
+covers every comparable product, meaning products stocked by at least two of
+the eight chains. Chains stock very different numbers of these products, so
+rank them by `win_rate_percent` (cheapest or tied, out of the products that
+chain prices, `products_priced`), not by raw counts.
 
-**2. Check availability bias.** Call it again with `minimum_chains=3`. This
-restricts the count to products all three chains stock. If the ranking or the
-margins shift noticeably between the two runs, that difference is itself the
-finding: part of a chain's apparent advantage came from which products it
-stocks rather than from its prices.
+**2. Check availability bias.** Call it again with a higher
+`minimum_chains`, such as 4 or 5. This keeps only products many chains
+stock. If the ranking or the margins shift noticeably between the runs, that
+difference is itself the finding: part of a chain's apparent advantage came
+from which products it stocks rather than from its prices.
 
 **3. Go category by category only if asked.** Call `category_price_summary`.
 Always read its `note` field first; if categories are not yet populated, say
@@ -33,6 +35,8 @@ The summary separates two figures per chain:
 - `outright_wins`: the chain is strictly cheaper than every other chain
   stocking the product.
 - `best_or_tied`: the chain matches the lowest price, ties included.
+- `win_rate_percent`: `best_or_tied` out of the products the chain prices,
+  the fair figure for comparing chains.
 
 `best_or_tied` sums to more than the product total across chains, because a
 tie counts for every chain involved. Use `outright_wins` for "wins most
@@ -42,7 +46,7 @@ comparable set and hiding them overstates the winner.
 ## Reporting
 
 Lead with counts and shares, not adjectives: "Rami Levy has the lowest price
-outright for N of M comparable products, X%".
+(ties included) for N of the M comparable products it sells, X%".
 
 Give the runner-up too. A single number without context invites the wrong
 conclusion.

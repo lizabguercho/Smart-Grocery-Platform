@@ -37,6 +37,7 @@ SCHEMA_FILES = (
     "12_price_history.sql",
     "13_product_chain_names.sql",
     "14_product_external_data.sql",
+    "15_chains.sql",
 )
 
 SCHEMA_NAME = "grocery"

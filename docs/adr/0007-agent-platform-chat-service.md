@@ -64,7 +64,7 @@ into strings such as `Shufersal & Rami Levy` and `All three`. It has seven
 distinct values, so grouping by it produces seven buckets rather than three and
 silently misstates "which chain is cheapest most often".
 
-The tools therefore derive the cheapest chain from the price columns with
+The tools therefore derived the cheapest chain from the price columns with
 `LEAST`, which skips NULLs, and report outright wins separately from ties. The
 derived counts reproduce the stored labels exactly (1,984 / 8,250 / 1,321
 outright plus 3,261 tied = 14,816), which is how the SQL was validated.
@@ -165,3 +165,15 @@ answer questions the analytical layer already answers directly.
 **Bare Starlette.** Zero new dependencies and entirely capable, but it costs
 hand-written body validation and gives up the OpenAPI schema, to save one
 wheel that FastAPI's own dependencies already pull in.
+
+## Update (2026-11-29): eight chains
+
+The tools now read per-chain prices from `grocery.chain_prices` and the
+cheapest chains from `price_comparison.cheapest_chain_ids`, which lists every
+chain at the lowest price, so ties stay explicit for any number of chains.
+`cheapest_chain_summary` also reports, per chain, how many comparable
+products it prices and its win rate over those (`win_rate_percent`): with
+eight chains of very different catalogue overlap, raw win counts favour the
+chains that stock more comparable products. The chain list comes from
+`CHAIN_PROFILES` (`src/agent_platform/grocery/chains.py`), seeded into
+`grocery.chains` by `sql/15_chains.sql`.

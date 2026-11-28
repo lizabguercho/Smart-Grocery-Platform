@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The price comparison covers all eight chains. `grocery.chains` (migration
+  `sql/15_chains.sql`, applied by `migrate`) names them; `price_comparison`
+  keeps every product any two chains price and gains `chain_count` and
+  `cheapest_chain_ids`, and `cheapest_chain` joins the tied chains' names
+  (no more `All three`). The three per-chain price columns are still filled
+  for the labeling scripts
+- The assistant's tools, the web API and the web app read prices per chain
+  from `chain_prices`. `/api/products` returns `prices: [{chain, price}]`
+  instead of three price fields, `/api/overview` returns a win rate per chain
+  and `products_in_many_chains` (3+) instead of `products_in_all_three_chains`,
+  and `/api/chains` lists the chains. The compare page shows a column for each
+  chain that prices a result; the overview ranks chains by how often they are
+  cheapest among the comparable products they sell
+- `cheapest_chain_summary` reports `products_priced` and `win_rate_percent`
+  per chain, and accepts `minimum_chains` up to 8
+
 ### Added
 
 - Five more chains are extracted and loaded: Yochananof, Osher Ad, Tiv Taam
@@ -30,9 +48,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `price_comparison` keeps only products that at least two of Shufersal,
-  Rami Levy and Victory price, so products shared only with the new chains do
-  not show up there with empty prices
 - A Cerberus listing's files of another chain, and files whose date is
   written in a different shape (2024 short names in Yochananof's listing),
   can no longer be picked as the latest snapshot
