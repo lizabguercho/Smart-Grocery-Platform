@@ -1,25 +1,20 @@
-"""Rami Levy PriceFull, Stores, and PromoFull file downloader via Cerberus FTP."""
+"""Rami Levy PriceFull, Stores, and PromoFull file downloader via the Cerberus HTTPS portal."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from ftplib import FTP
 from pathlib import Path
 
 from src.data_extraction.data_extraction_config import (
     PRICE_FULL_FILE_LABEL,
     PROMO_FULL_FILE_LABEL,
-    RAMI_LEVY_FTP_HOST,
-    RAMI_LEVY_FTP_PASSWORD,
-    RAMI_LEVY_FTP_PORT,
-    RAMI_LEVY_FTP_TIMEOUT_SECONDS,
-    RAMI_LEVY_FTP_USERNAME,
     RAMI_LEVY_PRICE_FULL_RAW_DATA_DIR,
     RAMI_LEVY_PROMO_FULL_RAW_DATA_DIR,
     RAMI_LEVY_STORES_RAW_DATA_DIR,
     SKIP_EXISTING_DOWNLOADS,
     STORES_FILE_LABEL,
 )
+from src.data_extraction.rami_levy.portal import PublishedPricesPortal
 from src.data_extraction.snapshots import (
     DailySnapshot,
     is_unsupported_rami_levy_store_id,
@@ -31,16 +26,10 @@ from src.data_extraction.snapshots import (
 from src.etl.constants import DEFAULT_MAX_FILES
 
 
-def _connect() -> FTP:
-    ftp = FTP()
-    ftp.connect(
-        RAMI_LEVY_FTP_HOST,
-        RAMI_LEVY_FTP_PORT,
-        timeout=RAMI_LEVY_FTP_TIMEOUT_SECONDS,
-    )
-    ftp.login(RAMI_LEVY_FTP_USERNAME, RAMI_LEVY_FTP_PASSWORD)
-    ftp.set_pasv(False)  # active mode
-    return ftp
+def _connect() -> PublishedPricesPortal:
+    portal = PublishedPricesPortal()
+    portal.login()
+    return portal
 
 
 def _snapshots_from_names(
@@ -106,11 +95,10 @@ def _download_selected_files(
 ) -> list[Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    ftp = _connect()
+    portal = _connect()
 
     try:
-        remote_names: list[str] = []
-        ftp.retrlines("NLST", remote_names.append)
+        remote_names = portal.list_names()
 
         selected_files = select_names(remote_names)
         if max_files is not None:
@@ -132,14 +120,13 @@ def _download_selected_files(
                 continue
 
             print(f"Downloading {output_path.name}...", flush=True)
-            with output_path.open("wb") as file:
-                ftp.retrbinary(f"RETR {remote_name}", file.write)
+            portal.download(remote_name, output_path)
 
             downloaded_files.append(output_path)
 
         return downloaded_files
     finally:
-        ftp.quit()
+        portal.close()
 
 
 def download_price_full_files(

@@ -26,6 +26,15 @@ PROMO_039 = "PromoFull7290058140886-001-039-20260816-040000.gz"
 PROMO_039_NEWER_DATE = "PromoFull7290058140886-001-039-20260817-010000.gz"
 
 
+def fake_portal(names: list[str], payload: bytes) -> MagicMock:
+    """A signed-in portal that lists `names` and writes `payload` for any download."""
+
+    portal = MagicMock()
+    portal.list_names.return_value = names
+    portal.download.side_effect = lambda _name, path: path.write_bytes(payload)
+    return portal
+
+
 def test_select_latest_daily_store_snapshot_names_ignores_price_full() -> None:
     selected = select_latest_daily_store_snapshot_names(
         [PRICE_FULL_NAME, STORES_EARLIER, STORES_LATEST]
@@ -41,20 +50,15 @@ def test_download_price_full_files_writes_to_rami_levy_price_full_dir(
     monkeypatch.setattr(
         f"{DOWNLOAD_MODULE}.RAMI_LEVY_PRICE_FULL_RAW_DATA_DIR", tmp_path
     )
-    ftp = MagicMock()
-    ftp.retrlines.side_effect = lambda _command, callback: callback(PRICE_FULL_NAME)
+    portal = fake_portal([PRICE_FULL_NAME], b"price-full")
 
-    def retrbinary(_command: str, writer) -> None:
-        writer(b"price-full")
-
-    ftp.retrbinary.side_effect = retrbinary
-
-    with patch(f"{DOWNLOAD_MODULE}._connect", return_value=ftp):
+    with patch(f"{DOWNLOAD_MODULE}._connect", return_value=portal):
         files = download_price_full_files(max_files=3, skip_existing=False)
 
     assert files == [tmp_path / PRICE_FULL_NAME]
     assert (tmp_path / PRICE_FULL_NAME).read_bytes() == b"price-full"
-    ftp.retrbinary.assert_called_once()
+    portal.download.assert_called_once()
+    portal.close.assert_called_once()
 
 
 def test_rami_levy_extractor_price_full_uses_local_files(
@@ -84,20 +88,15 @@ def test_download_store_files_writes_to_rami_levy_stores_dir(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(f"{DOWNLOAD_MODULE}.RAMI_LEVY_STORES_RAW_DATA_DIR", tmp_path)
-    ftp = MagicMock()
-    ftp.retrlines.side_effect = lambda _command, callback: callback(STORES_LATEST)
+    portal = fake_portal([STORES_LATEST], b"stores-xml")
 
-    def retrbinary(_command: str, writer) -> None:
-        writer(b"stores-xml")
-
-    ftp.retrbinary.side_effect = retrbinary
-
-    with patch(f"{DOWNLOAD_MODULE}._connect", return_value=ftp):
+    with patch(f"{DOWNLOAD_MODULE}._connect", return_value=portal):
         files = download_store_files(max_files=3, skip_existing=False)
 
     assert files == [tmp_path / STORES_LATEST]
     assert (tmp_path / STORES_LATEST).read_bytes() == b"stores-xml"
-    ftp.retrbinary.assert_called_once()
+    portal.download.assert_called_once()
+    portal.close.assert_called_once()
 
 
 def test_rami_levy_extractor_stores_downloads() -> None:

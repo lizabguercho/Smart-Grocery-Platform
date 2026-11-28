@@ -97,7 +97,7 @@ uv run python -m src.etl --chain victory --extract promo_full --full
 | Chain | Access method | Source | PriceFull directory | Stores directory | PromoFull directory |
 |-------|---------------|--------|---------------------|------------------|---------------------|
 | Shufersal | HTTP (HTML category pages → file links) | `prices.shufersal.co.il` | `data/raw/price_full/shufersal` | `data/raw/stores/shufersal` | `data/raw/promo_full/shufersal` |
-| Rami Levy | FTP (Cerberus published prices) | `url.retail.publishedprices.co.il` | `data/raw/price_full/rami_levy` | `data/raw/stores/rami_levy` | `data/raw/promo_full/rami_levy` |
+| Rami Levy | HTTPS (Cerberus published-prices portal) | `url.publishedprices.co.il` | `data/raw/price_full/rami_levy` | `data/raw/stores/rami_levy` | `data/raw/promo_full/rami_levy` |
 | Victory | HTTP JSON API + file download | `laibcatalog.co.il` | `data/raw/price_full/victory` | `data/raw/stores/victory` | `data/raw/promo_full/victory` |
 
 Each extract type has its own raw directory. Existing local files can be skipped
@@ -129,7 +129,7 @@ flowchart TD
     Parse --> Load[Loader.load]
 
     Extract --> S[Shufersal HTTP]
-    Extract --> R[Rami Levy FTP]
+    Extract --> R[Rami Levy portal]
     Extract --> V[Victory API]
 
     S --> RS[data/raw/price_full/shufersal]
