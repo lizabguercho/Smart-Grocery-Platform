@@ -16,9 +16,12 @@ Every run is the same three steps:
 extract → parse → load
 ```
 
-Callers choose a **chain** (`shufersal`, `rami_levy`, `victory`) and an
+Callers choose a **chain** (`shufersal`, `rami_levy`, `victory`,
+`yochananof`, `osher_ad`, `tiv_taam`, `keshet_teamim`, `mahsanei_hashuk`) and an
 **extract type** (`prices_full`, `stores`, or `promo_full`). PriceFull,
-Stores, and PromoFull are fully implemented for all three chains.
+Stores, and PromoFull are implemented for all eight chains. The analytical
+`price_comparison` table still has columns for the first three only (see
+[ADR 0002](adr/0002-three-chains-and-extraction.md), 2026-11-29 update).
 
 High-level PriceFull flow:
 
@@ -49,7 +52,7 @@ Chain sources
 
 The orchestration decision is recorded in
 [ADR 0001](adr/0001-etl-pipeline-orchestration.md).
-Why these three chains, and how files are extracted, is recorded in
+Which chains, and how files are extracted, is recorded in
 [ADR 0002](adr/0002-three-chains-and-extraction.md).
 
 
@@ -87,7 +90,7 @@ uv run python -m src.etl --chain victory --extract promo_full --full
 
 | Flag | Meaning |
 |------|---------|
-| `--chain` | `shufersal`, `rami_levy`, or `victory` |
+| `--chain` | `shufersal`, `rami_levy`, `victory`, `yochananof`, `osher_ad`, `tiv_taam`, `keshet_teamim`, or `mahsanei_hashuk` |
 | `--extract` | `prices_full` (default), `stores`, or `promo_full` |
 | `--max-files` | Download cap after latest-per-store selection (default `3`) |
 | `--max-pages` | Shufersal listing-page cap (default `2`; ignored by other chains) |
@@ -103,15 +106,48 @@ uv run python -m src.etl --chain victory --extract promo_full --full
 | Shufersal | HTTP (HTML category pages → file links) | `prices.shufersal.co.il` | `data/raw/price_full/shufersal` | `data/raw/stores/shufersal` | `data/raw/promo_full/shufersal` |
 | Rami Levy | HTTPS (Cerberus published-prices portal) | `url.publishedprices.co.il` | `data/raw/price_full/rami_levy` | `data/raw/stores/rami_levy` | `data/raw/promo_full/rami_levy` |
 | Victory | HTTP JSON API + file download | `laibcatalog.co.il` | `data/raw/price_full/victory` | `data/raw/stores/victory` | `data/raw/promo_full/victory` |
+| Yochananof | Cerberus portal, account `yohananof` | `url.publishedprices.co.il` | `data/raw/price_full/yochananof` | `data/raw/stores/yochananof` | `data/raw/promo_full/yochananof` |
+| Osher Ad | Cerberus portal, account `osherad` | `url.publishedprices.co.il` | `data/raw/price_full/osher_ad` | `data/raw/stores/osher_ad` | `data/raw/promo_full/osher_ad` |
+| Tiv Taam | Cerberus portal, account `TivTaam` | `url.publishedprices.co.il` | `data/raw/price_full/tiv_taam` | `data/raw/stores/tiv_taam` | `data/raw/promo_full/tiv_taam` |
+| Keshet Teamim | Cerberus portal, account `Keshet` | `url.publishedprices.co.il` | `data/raw/price_full/keshet_teamim` | `data/raw/stores/keshet_teamim` | `data/raw/promo_full/keshet_teamim` |
+| Mahsanei HaShuk | laibcatalog API, `edi=7290661400001` | `laibcatalog.co.il` | `data/raw/price_full/mahsanei_hashuk` | `data/raw/stores/mahsanei_hashuk` | `data/raw/promo_full/mahsanei_hashuk` |
 
 Each extract type has its own raw directory. Existing local files can be skipped
 on re-download. Downloaders keep one latest snapshot per store for the latest
 available date.
 
+Two platforms serve several chains each, so one downloader per platform
+takes the chain as a `ChainSource` (`src/data_extraction/chain_sources.py`:
+chain id, public portal account, raw-data folders):
+
+- `src/data_extraction/cerberus/`: portal client (`portal.py`), file
+  selection (`download.py`), one extractor class per chain (`extractor.py`).
+  Only names starting with the chain's own id are considered: Keshet
+  Teamim's listing holds a 2024 file of another chain, Yochananof's holds
+  2024 files next to today's.
+- `src/data_extraction/laibcatalog/`: API listing and download; the chain id
+  is the `edi` parameter and the download folder.
+
+File names come in two shapes, both read by `src/data_extraction/snapshots.py`
+(dates are normalized to `YYYYMMDD`, so 2024 names never look newer):
+
+| Shape | Example | Who |
+|-------|---------|-----|
+| long | `PriceFull7290803800003-000-001-20261128-004032.gz` | most chains |
+| long, packed date | `Stores7290661400001-000-20261128060100-060100.gz` | laibcatalog Stores |
+| short | `PriceFull7290785400000-318-202611280010.gz` (store, `YYYYMMDDHHMM`) | Keshet Teamim, old Yochananof files |
+
 
 ## Shared Transform
 
-All supported chains publish PriceFull XML with the same item schema.
+All supported chains publish PriceFull XML with the same item schema, with
+a few tag spellings that differ: Keshet Teamim's short-named files use
+`ChainId`, `SubChainId`, `StoreId`, `ManufacturerName`,
+`ManufacturerItemDescription` and `PriceUpdateDate`. The parsers accept both
+spellings (`*_TAGS` in `src/data_extraction/models.py`). Keshet's
+short-named PromoFull files also use the flat promotion schema (reward fields
+on `<Promotion>`, items in `<PromotionItems><Item>`, no `<Groups>`); each such
+promotion is stored as one group with id `1`.
 
 - **Model:** `PriceFullProduct` and `FileMetadata` in
   `src/data_extraction/models.py`
@@ -134,11 +170,12 @@ flowchart TD
 
     Extract --> S[Shufersal HTTP]
     Extract --> R[Rami Levy portal]
-    Extract --> V[Victory API]
+    Extract --> R[Cerberus portal: Rami Levy, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim]
+    Extract --> V[laibcatalog API: Victory, Mahsanei HaShuk]
 
     S --> RS[data/raw/price_full/shufersal]
-    R --> RR[data/raw/price_full/rami_levy]
-    V --> RV[data/raw/price_full/victory]
+    R --> RR[data/raw/price_full/&lt;chain&gt;]
+    V --> RV[data/raw/price_full/&lt;chain&gt;]
 
     RS --> Parse
     RR --> Parse

@@ -1,10 +1,19 @@
+from src.data_extraction.cerberus.extractor import (
+    KeshetTeamimExtractor,
+    OsherAdExtractor,
+    RamiLevyExtractor,
+    TivTaamExtractor,
+    YochananofExtractor,
+)
 from src.data_extraction.chain_extractor import ChainExtractor
+from src.data_extraction.laibcatalog.extractor import (
+    MahsaneiHashukExtractor,
+    VictoryExtractor,
+)
 from src.data_extraction.parsers.price_full import PriceFullParser
 from src.data_extraction.parsers.promo_full import PromoFullParser
 from src.data_extraction.parsers.stores import StoresParser
-from src.data_extraction.rami_levy.extractor import RamiLevyExtractor
 from src.data_extraction.shufersal.extractor import ShufersalExtractor
-from src.data_extraction.victory.extractor import VictoryExtractor
 from src.database_loader.price_full_loader import PriceFullLoader
 from src.database_loader.promotions_loader import PromoFullLoader
 from src.database_loader.stores_loader import StoresLoader
@@ -17,6 +26,11 @@ _EXTRACTORS: dict[Chain, type[ChainExtractor]] = {
     Chain.SHUFERSAL: ShufersalExtractor,
     Chain.RAMI_LEVY: RamiLevyExtractor,
     Chain.VICTORY: VictoryExtractor,
+    Chain.YOCHANANOF: YochananofExtractor,
+    Chain.OSHER_AD: OsherAdExtractor,
+    Chain.TIV_TAAM: TivTaamExtractor,
+    Chain.KESHET_TEAMIM: KeshetTeamimExtractor,
+    Chain.MAHSANEI_HASHUK: MahsaneiHashukExtractor,
 }
 
 

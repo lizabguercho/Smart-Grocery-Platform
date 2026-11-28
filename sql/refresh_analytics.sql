@@ -10,7 +10,8 @@ BEGIN;
 
 TRUNCATE TABLE grocery.price_comparison, grocery.chain_prices;
 
--- A product is comparable when at least two chains sell it.
+-- chain_prices: one median per product and chain, for every loaded chain
+-- (a product counts when at least two chains sell it).
 WITH comparable_products AS (
     SELECT item_code
     FROM grocery.latest_product_prices
@@ -60,7 +61,11 @@ SELECT
         WHEN rami_levy_price = cheapest_price THEN 'Rami Levy'
         WHEN victory_price = cheapest_price THEN 'Victory'
     END
-FROM with_cheapest;
+FROM with_cheapest
+-- price_comparison has columns for these three chains only, so a product is
+-- comparable here when at least two of them price it. Products shared only
+-- with the other chains (Yochananof, Osher Ad, ...) stay in chain_prices.
+WHERE num_nonnulls(shufersal_price, rami_levy_price, victory_price) >= 2;
 
 INSERT INTO grocery.refresh_log (latest_extraction_date, comparable_products)
 SELECT

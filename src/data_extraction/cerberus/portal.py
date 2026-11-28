@@ -1,4 +1,7 @@
-"""HTTPS client for the Cerberus "published prices" portal Rami Levy publishes to.
+"""HTTPS client for the Cerberus "published prices" portal.
+
+Rami Levy, Yochananof, Osher Ad, Tiv Taam and Keshet Teamim publish here; each
+chain has its own public account (username, empty password).
 
 The portal serves the same files as its FTP server. Every page carries a CSRF
 token in `<meta name="csrftoken" content="...">`; it is sent back with the
@@ -13,18 +16,17 @@ from pathlib import Path
 import requests
 
 from src.data_extraction.data_extraction_config import (
-    RAMI_LEVY_PORTAL_BASE_URL,
-    RAMI_LEVY_PORTAL_DOWNLOAD_CHUNK_BYTES,
-    RAMI_LEVY_PORTAL_DOWNLOAD_PATH,
-    RAMI_LEVY_PORTAL_FILES_PAGE_PATH,
-    RAMI_LEVY_PORTAL_LIST_PAGE_SIZE,
-    RAMI_LEVY_PORTAL_LIST_PATH,
-    RAMI_LEVY_PORTAL_LOGIN_PAGE_PATH,
-    RAMI_LEVY_PORTAL_LOGIN_PATH,
-    RAMI_LEVY_PORTAL_PASSWORD,
-    RAMI_LEVY_PORTAL_TIMEOUT_SECONDS,
-    RAMI_LEVY_PORTAL_USERNAME,
-)
+    CERBERUS_PORTAL_BASE_URL,
+    CERBERUS_PORTAL_DOWNLOAD_CHUNK_BYTES,
+    CERBERUS_PORTAL_DOWNLOAD_PATH,
+    CERBERUS_PORTAL_FILES_PAGE_PATH,
+    CERBERUS_PORTAL_LIST_PAGE_SIZE,
+    CERBERUS_PORTAL_LIST_PATH,
+    CERBERUS_PORTAL_LOGIN_PAGE_PATH,
+    CERBERUS_PORTAL_LOGIN_PATH,
+    CERBERUS_PORTAL_PASSWORD,
+    CERBERUS_PORTAL_TIMEOUT_SECONDS,
+    )
 
 CSRF_TOKEN_PATTERN = re.compile(r'<meta\s+name="csrftoken"\s+content="([^"]+)"')
 LISTING_ROWS_KEY = "aaData"
@@ -47,16 +49,17 @@ class PublishedPricesPortal:
 
     Args:
         session: The HTTP session to use. A new one if omitted (tests pass a fake).
+        username: The chain's public portal account.
     """
 
     def __init__(
         self,
         session: requests.Session | None = None,
         *,
-        base_url: str = RAMI_LEVY_PORTAL_BASE_URL,
-        username: str = RAMI_LEVY_PORTAL_USERNAME,
-        password: str = RAMI_LEVY_PORTAL_PASSWORD,
-        timeout: float = RAMI_LEVY_PORTAL_TIMEOUT_SECONDS,
+        username: str,
+        base_url: str = CERBERUS_PORTAL_BASE_URL,
+        password: str = CERBERUS_PORTAL_PASSWORD,
+        timeout: float = CERBERUS_PORTAL_TIMEOUT_SECONDS,
     ) -> None:
         self._session = session or requests.Session()
         self._base_url = base_url
@@ -73,9 +76,9 @@ class PublishedPricesPortal:
             requests.HTTPError: If the portal answers with an error status.
         """
 
-        self._token = self._page_token(RAMI_LEVY_PORTAL_LOGIN_PAGE_PATH)
+        self._token = self._page_token(CERBERUS_PORTAL_LOGIN_PAGE_PATH)
         response = self._session.post(
-            self._url(RAMI_LEVY_PORTAL_LOGIN_PATH),
+            self._url(CERBERUS_PORTAL_LOGIN_PATH),
             data={
                 "username": self._username,
                 "password": self._password,
@@ -85,7 +88,7 @@ class PublishedPricesPortal:
         )
         response.raise_for_status()
         # A refused login re-renders the login form at the login URL; success redirects to /file.
-        if not response.url.rstrip("/").endswith(RAMI_LEVY_PORTAL_FILES_PAGE_PATH):
+        if not response.url.rstrip("/").endswith(CERBERUS_PORTAL_FILES_PAGE_PATH):
             raise PortalError(
                 LOGIN_FAILED_MESSAGE.format(username=self._username, url=response.url)
             )
@@ -95,11 +98,11 @@ class PublishedPricesPortal:
         """Return the name of every file in the portal's root directory."""
 
         response = self._session.post(
-            self._url(RAMI_LEVY_PORTAL_LIST_PATH),
+            self._url(CERBERUS_PORTAL_LIST_PATH),
             data={
                 "sEcho": 1,
                 "iDisplayStart": 0,
-                "iDisplayLength": RAMI_LEVY_PORTAL_LIST_PAGE_SIZE,
+                "iDisplayLength": CERBERUS_PORTAL_LIST_PAGE_SIZE,
                 "cd": ROOT_DIRECTORY,
                 "csrftoken": self._token,
             },
@@ -111,12 +114,12 @@ class PublishedPricesPortal:
     def download(self, name: str, output_path: Path) -> None:
         """Stream one file to `output_path`. A failed download leaves no partial file."""
 
-        url = self._url(RAMI_LEVY_PORTAL_DOWNLOAD_PATH.format(name=name))
+        url = self._url(CERBERUS_PORTAL_DOWNLOAD_PATH.format(name=name))
         try:
             with self._session.get(url, stream=True, timeout=self._timeout) as response:
                 response.raise_for_status()
                 with output_path.open("wb") as file:
-                    for chunk in response.iter_content(RAMI_LEVY_PORTAL_DOWNLOAD_CHUNK_BYTES):
+                    for chunk in response.iter_content(CERBERUS_PORTAL_DOWNLOAD_CHUNK_BYTES):
                         file.write(chunk)
         except BaseException:
             output_path.unlink(missing_ok=True)

@@ -3,9 +3,14 @@ from datetime import date
 import pytest
 
 from src.data_extraction.data_extraction_config import (
+    KESHET_TEAMIM_CHAIN_ID,
+    MAHSANEI_HASHUK_CHAIN_ID,
+    OSHER_AD_CHAIN_ID,
     RAMI_LEVY_CHAIN_ID,
     SHUFERSAL_CHAIN_ID,
+    TIV_TAAM_CHAIN_ID,
     VICTORY_CHAIN_ID,
+    YOCHANANOF_CHAIN_ID,
 )
 from src.database_loader.product_names import (
     ChainItemName,
@@ -135,3 +140,21 @@ def test_conflict_skips_capped_rami_levy_name_even_when_longest() -> None:
     )
     assert chosen.match is NameMatch.CONFLICT
     assert chosen.chain_id == VICTORY_CHAIN_ID
+
+
+@pytest.mark.parametrize(
+    "chain_id",
+    [OSHER_AD_CHAIN_ID, KESHET_TEAMIM_CHAIN_ID, YOCHANANOF_CHAIN_ID],
+)
+def test_new_chains_cut_names_at_20_characters(chain_id: str) -> None:
+    cut = "לקקנים בטעם פירות מי"  # real Osher Ad name, cut at 20
+    assert len(cut) == 20
+
+    assert is_capped(name(chain_id, cut))
+    assert not is_capped(name(chain_id, cut[:19]))
+
+
+@pytest.mark.parametrize("chain_id", [TIV_TAAM_CHAIN_ID, MAHSANEI_HASHUK_CHAIN_ID])
+def test_tiv_taam_and_mahsanei_hashuk_have_no_cap(chain_id: str) -> None:
+    assert not is_capped(name(chain_id, "x" * 20))
+    assert not is_capped(name(chain_id, "x" * 24))

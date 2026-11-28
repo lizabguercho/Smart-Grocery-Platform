@@ -3,8 +3,9 @@
     uv run python -m src.database_loader.refresh            # everything
     uv run python -m src.database_loader.refresh --sample   # a few files per chain
 
-Stores first (prices refer to them), then full prices, for Shufersal, Rami Levy
-and Victory, then sql/refresh_analytics.sql, then the saved category model
+Stores first (prices refer to them), then full prices, for every `Chain`
+(Shufersal, Rami Levy, Victory, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim,
+Mahsanei HaShuk), then sql/refresh_analytics.sql, then the saved category model
 classifies comparable products that have no category yet (src/database_loader/classify.py;
 it never retrains). A chain that fails is logged and
 skipped, so one unreachable site does not leave the others stale; the exit code

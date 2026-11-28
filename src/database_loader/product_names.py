@@ -2,7 +2,8 @@
 
 The same barcode (``item_code``) is sold by several chains, and each chain
 publishes its own ``ItemName``. Some feeds cut names at a fixed length
-(Shufersal at 24 characters, Rami Levy at 20), so keeping "the name from the last file
+(Shufersal at 24 characters; Rami Levy, Osher Ad, Keshet Teamim and
+Yochananof at 20), so keeping "the name from the last file
 loaded" throws away the full name another chain publishes.
 
 Rule, applied per item_code:
@@ -29,8 +30,11 @@ from datetime import date
 from enum import Enum
 
 from src.data_extraction.data_extraction_config import (
+    KESHET_TEAMIM_CHAIN_ID,
+    OSHER_AD_CHAIN_ID,
     RAMI_LEVY_CHAIN_ID,
     SHUFERSAL_CHAIN_ID,
+    YOCHANANOF_CHAIN_ID,
 )
 
 # ItemName length at which a chain's feed cuts names. A name of exactly this
@@ -39,7 +43,20 @@ from src.data_extraction.data_extraction_config import (
 # - Shufersal: 35.7 % of names exactly 24 (most of its feed stops at 24).
 # - Rami Levy: no name longer than 20, 65.2 % exactly 20.
 # - Victory: names up to 50, only 4.5 % at 24 and 4.1 % at 20: no cap.
-CHAIN_NAME_LENGTH_CAPS: Mapping[str, int] = {SHUFERSAL_CHAIN_ID: 24, RAMI_LEVY_CHAIN_ID: 20}
+# Measured on a sample load (3 stores per chain, 2026-11-28/29 files, PR adding the chains):
+# - Osher Ad: no name longer than 20, 69.8 % exactly 20 (7,898 names).
+# - Keshet Teamim: no name longer than 20, 62.3 % exactly 20 (19,713 names).
+# - Yochananof: 53.5 % exactly 20; 20 of 12,990 names are longer (up to 38),
+#   so the feed cuts at 20 with rare exceptions.
+# - Tiv Taam: names up to 49, 69.1 % longer than 24, 4.4 % at 20: no cap.
+# - Mahsanei HaShuk: names up to 50, 34.5 % longer than 24, 5.9 % at 20: no cap.
+CHAIN_NAME_LENGTH_CAPS: Mapping[str, int] = {
+    SHUFERSAL_CHAIN_ID: 24,
+    RAMI_LEVY_CHAIN_ID: 20,
+    OSHER_AD_CHAIN_ID: 20,
+    KESHET_TEAMIM_CHAIN_ID: 20,
+    YOCHANANOF_CHAIN_ID: 20,
+}
 
 
 class NameMatch(str, Enum):
