@@ -11,7 +11,7 @@ from src.database_loader.stores_loader import StoresLoader
 from src.etl.enums import Chain, ExtractType
 from src.etl.options import PipelineOptions
 from src.etl.pipeline import Pipeline
-from src.etl.protocols import Extractor, Loader, Parser
+from src.etl.protocols import Extractor, Loader, Parser, PipelineObserver
 
 _EXTRACTORS: dict[Chain, type[ChainExtractor]] = {
     Chain.SHUFERSAL: ShufersalExtractor,
@@ -26,12 +26,17 @@ class PipelineFactory:
         chain: Chain,
         extract_type: ExtractType,
         options: PipelineOptions,
+        observer: PipelineObserver | None = None,
     ) -> Pipeline:
         extractor = _build_extractor(chain, extract_type, options)
         parser = _build_parser(extract_type)
         loader = _build_loader(extract_type)
         return Pipeline(
-            extractor, parser, loader, files_per_batch=options.files_per_batch
+            extractor,
+            parser,
+            loader,
+            files_per_batch=options.files_per_batch,
+            observer=observer,
         )
 
 

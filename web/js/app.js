@@ -2,6 +2,9 @@
 //   #/         Overview: database size, which chain is cheapest, when prices were loaded
 //   #/compare  Search a product, see its price in each chain
 //   #/chat     The assistant (the chat service's /chat/stream)
+//   #/admin    Database health and data refreshes, live (admin.js)
+
+import { adminPage, stopAdmin } from "./admin.js";
 
 const app = document.getElementById("app");
 const CHAINS = [
@@ -234,12 +237,16 @@ async function stream(message, sendButton) {
 }
 
 // ---------------------------------------------------------------- router
-const ROUTES = { "": ["overview", overviewPage], compare: ["compare", comparePage], chat: ["chat", chatPage] };
+const ROUTES = {
+  "": ["overview", overviewPage], compare: ["compare", comparePage], chat: ["chat", chatPage],
+  admin: ["admin", (parts) => adminPage(app, h, parts[1] === "run" ? Number(parts[2]) : null)],
+};
 function route() {
-  const key = location.hash.replace(/^#\/?/, "").split("/")[0];
-  const [nav, render] = ROUTES[key] || ROUTES[""];
+  const parts = location.hash.replace(/^#\/?/, "").split("/");
+  const [nav, render] = ROUTES[parts[0]] || ROUTES[""];
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
-  render();
+  if (nav !== "admin") stopAdmin();
+  render(parts);
 }
 window.addEventListener("hashchange", route);
 route();

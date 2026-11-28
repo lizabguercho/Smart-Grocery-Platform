@@ -33,6 +33,7 @@ SCHEMA_FILES = (
     "05_indexes.sql",
     "08_add_item_name_en.sql",
     "10_analytics_layer.sql",
+    "11_etl_monitoring.sql",
 )
 
 SCHEMA_NAME = "grocery"
@@ -59,6 +60,8 @@ GRANT_SQLS = (
     "GRANT USAGE ON SCHEMA {schema} TO {name}",
     "GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {name}",
     "ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT SELECT ON TABLES TO {name}",
+    # Read-only access to database statistics, for the Admin page (built-in role)
+    "GRANT pg_monitor TO {name}",
 )
 
 

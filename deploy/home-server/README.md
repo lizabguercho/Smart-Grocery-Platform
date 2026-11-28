@@ -84,6 +84,22 @@ powershell -ExecutionPolicy Bypass -File .\install-tasks.ps1
 
 Restoring a backup: see the top of `backup.ps1`.
 
+## 7. Watch it: the Admin page
+
+`https://<pc-name>.<tailnet>.ts.net:8444/#/admin` (the **Admin** tab):
+- **Data refresh, live**: which step and batch it is on (e.g. *Step 2 of 7: shufersal / prices full, batch 12
+  of 42*), % done, time left (from this step's speed and how long the next steps took last time), and two
+  curves: rows processed by this run, and rows in `product_prices` after each batch. It refreshes every 5 s
+  while a refresh runs.
+- **Steps and batch log**: files, batches, rows and time per step; every batch with its rows, the files it
+  covered and, if it failed, the error. The other batches still load when one fails.
+- **Database**: size on disk, rows, uptime, connections, cache hit rate, longest running query, and every
+  table's rows, size, inserts and updates.
+- **Past refreshes**: click one to see it in detail.
+
+It's read-only (the app's read-only database role, with PostgreSQL's built-in `pg_monitor` for statistics).
+The full text log of each refresh is still in `refresh.log`, and the app's in `docker compose logs app`.
+
 ---
 
 ## Everyday use
@@ -92,6 +108,7 @@ Restoring a backup: see the top of `backup.ps1`.
 |---|---|
 | Use it | `https://<pc-name>.<tailnet>.ts.net:8444` |
 | Load prices now | `powershell -ExecutionPolicy Bypass -File .\refresh-data.ps1` |
+| Follow a refresh | the **Admin** tab, or `Get-Content refresh.log -Wait -Tail 20` |
 | Logs | `docker compose logs -f app` |
 | Query the database | `docker compose exec db psql -U grocery -d grocery` |
 | Restart / stop / start | `docker compose restart app` / `docker compose down` / `docker compose up -d` |
