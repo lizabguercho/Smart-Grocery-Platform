@@ -1,5 +1,5 @@
 // Smart Grocery web app: three pages behind hash routes, plain ES modules, no build step (like Ezri).
-//   #/         Overview: database size, which chain is cheapest, when prices were loaded
+//   #/         Overview: database size, how often each chain is cheapest, when prices were loaded
 //   #/compare  Search a product, see its price in each chain
 //   #/chat     The assistant (the chat service's /chat/stream)
 //   #/admin    Database health and data refreshes, live (admin.js)
@@ -7,11 +7,10 @@
 import { adminPage, stopAdmin } from "./admin.js";
 
 const app = document.getElementById("app");
-const CHAINS = [
-  { key: "shufersal_price", name: "Shufersal", color: "var(--shufersal)" },
-  { key: "rami_levy_price", name: "Rami Levy", color: "var(--rami-levy)" },
-  { key: "victory_price", name: "Victory", color: "var(--victory)" },
-];
+// Chains come from the server (/api/chains), in display order. Each slug has a colour in styles.css.
+let chainsPromise = null;
+const loadChains = () => (chainsPromise ??= getJson("/api/chains").catch((e) => { chainsPromise = null; throw e; }));
+const chainColor = (slug) => `var(--${slug.replaceAll("_", "-")}, var(--muted))`;
 const SUGGESTIONS = [
   "Which chain is cheapest overall?",
   "Compare the price of Tnuva milk 3%",
@@ -79,7 +78,7 @@ function markdown(text) {
 // ---------------------------------------------------------------- overview
 async function overviewPage() {
   app.replaceChildren(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Overview"),
-    h("div", { class: "sub muted" }, "Shufersal, Rami Levy and Victory, from their official price files"))),
+    h("div", { class: "sub muted" }, "Israeli supermarket chains, from their official price files"))),
     h("div", { class: "empty" }, "Loading…"));
   let o;
   try { o = await getJson("/api/overview"); } catch (e) {
@@ -90,19 +89,21 @@ async function overviewPage() {
     ? `Prices from ${o.latest_extraction_date}, comparison rebuilt ${new Date(o.refreshed_at).toLocaleString()}`
     : "No prices loaded yet: run the data refresh on the server.";
   const stat = (n, label) => h("div", { class: "stat" }, h("b", {}, fmt.format(n)), h("span", {}, label));
-  const wins = o.cheapest
+  // Each chain against the comparable products it sells: chains sell different numbers of them.
+  const ranked = [...o.cheapest].sort((a, b) => pct(b.best_or_tied, b.products_priced) - pct(a.best_or_tied, a.products_priced));
+  const wins = ranked.length
     ? h("div", { class: "wins" },
-        ...[["Shufersal", o.cheapest.shufersal, "var(--shufersal)"], ["Rami Levy", o.cheapest.rami_levy, "var(--rami-levy)"],
-          ["Victory", o.cheapest.victory, "var(--victory)"], ["Tied", o.cheapest.tied, "var(--muted)"]].map(([name, n, color]) =>
-          h("div", { class: "win" }, h("span", {}, name),
-            h("div", { class: "bar" }, h("i", { style: `width:${pct(n, o.cheapest.products)}%;background:${color}` })),
-            h("span", { class: "pct" }, `${pct(n, o.cheapest.products)}%`))),
-        h("div", { class: "small muted" }, `Among the ${fmt.format(o.cheapest.products)} products all three chains sell (median store price per chain).`))
-    : h("div", { class: "muted" }, "Not enough products sold by all three chains yet.");
+        ...ranked.map((c) => h("div", { class: "win" }, h("span", {}, c.name),
+          h("div", { class: "bar" }, h("i", { style: `width:${pct(c.best_or_tied, c.products_priced)}%;background:${chainColor(c.slug)}` })),
+          h("span", { class: "pct" }, `${pct(c.best_or_tied, c.products_priced)}%`))),
+        h("div", { class: "small muted" },
+          `How often each chain has the lowest price (ties included) among the comparable products it sells, `
+          + `out of ${fmt.format(o.cheapest_products)} products sold by 2+ chains (median store price per chain).`))
+    : h("div", { class: "muted" }, "No products sold by two or more chains yet.");
   app.lastChild.replaceWith(h("div", { class: "stack" },
     h("div", { class: "small muted" }, loaded),
     h("div", { class: "stats" }, stat(o.products, "products"), stat(o.comparable_products, "sold by 2+ chains"),
-      stat(o.products_in_all_three_chains, "sold by all three"), stat(o.stores, "stores")),
+      stat(o.products_in_many_chains, `sold by ${o.many_chains_threshold}+ chains`), stat(o.stores, "stores")),
     h("div", { class: "grid cols-2" },
       h("div", { class: "card" }, h("h2", {}, "Who is cheapest?"), wins),
       h("div", { class: "card" }, h("h2", {}, "Ask about prices"),
@@ -123,8 +124,8 @@ function comparePage() {
     if (q.length < 2) { results.replaceChildren(h("div", { class: "card empty" }, "Type at least 2 letters.")); return; }
     results.replaceChildren(h("div", { class: "card empty" }, "Searching…"));
     try {
-      const rows = await getJson(`/api/products?q=${encodeURIComponent(q)}`);
-      results.replaceChildren(rows.length ? priceTable(rows) : h("div", { class: "card empty" }, `No product matches “${q}”.`));
+      const [rows, chains] = await Promise.all([getJson(`/api/products?q=${encodeURIComponent(q)}`), loadChains()]);
+      results.replaceChildren(rows.length ? priceTable(rows, chains) : h("div", { class: "card empty" }, `No product matches “${q}”.`));
     } catch (e) { results.replaceChildren(h("div", { class: "card empty" }, e.message)); }
   };
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 300); });
@@ -135,19 +136,25 @@ function comparePage() {
   if (lastSearch) run(); else results.replaceChildren(h("div", { class: "card empty" }, "Try “חלב”, “Coca Cola” or a barcode."));
   input.focus();
 }
-function priceTable(rows) {
+// One column per chain that prices at least one of the results, in display order.
+function priceTable(rows, chains) {
+  const priced = new Set(rows.flatMap((r) => r.prices.map((p) => p.chain)));
+  const columns = chains.filter((c) => priced.has(c.slug));
   return h("div", { class: "card table-wrap", style: "padding:0" }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", {}, "Product"), ...CHAINS.map((c) => h("th", { class: "num" }, c.name)))),
-    h("tbody", {}, ...rows.map((r) => h("tr", {},
-      h("td", {}, h("div", { class: "title", dir: "auto" }, r.item_name || r.item_code),
-        h("div", { class: "small muted", dir: "auto" }, [r.item_name_en, r.manufacture_name].filter(Boolean).join(" · ")),
-        r.best_price == null ? h("span", { class: "pill" }, "one chain only") : null,
-        h("div", { class: "small muted hide-phone" }, r.item_code)),
-      ...CHAINS.map((c) => {
-        const v = r[c.key];
-        const cls = v == null ? "num none" : v === r.best_price ? "num best" : "num";
-        return h("td", { class: cls }, price(v));
-      }))))));
+    h("thead", {}, h("tr", {}, h("th", {}, "Product"), ...columns.map((c) => h("th", { class: "num" }, c.name)))),
+    h("tbody", {}, ...rows.map((r) => {
+      const byChain = Object.fromEntries(r.prices.map((p) => [p.chain, p.price]));
+      return h("tr", {},
+        h("td", {}, h("div", { class: "title", dir: "auto" }, r.item_name || r.item_code),
+          h("div", { class: "small muted", dir: "auto" }, [r.item_name_en, r.manufacture_name].filter(Boolean).join(" · ")),
+          r.best_price == null ? h("span", { class: "pill" }, "one chain only") : null,
+          h("div", { class: "small muted hide-phone" }, r.item_code)),
+        ...columns.map((c) => {
+          const v = byChain[c.slug];
+          const cls = v == null ? "num none" : v === r.best_price ? "num best" : "num";
+          return h("td", { class: cls }, price(v));
+        }));
+    }))));
 }
 
 // ---------------------------------------------------------------- assistant
@@ -167,7 +174,7 @@ function chatPage() {
   send.addEventListener("click", ask);
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } });
   if (!thread.childElementCount) {
-    thread.append(h("div", { class: "msg notice" }, "Ask anything about prices in Shufersal, Rami Levy and Victory.",
+    thread.append(h("div", { class: "msg notice" }, "Ask anything about supermarket prices: Shufersal, Rami Levy, Victory, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim, Mahsanei HaShuk.",
       h("div", { class: "suggestions" }, ...SUGGESTIONS.map((s) => h("button", { onclick: () => stream(s, send) }, s)))));
   }
   app.replaceChildren(

@@ -5,8 +5,8 @@
 Accepted
 
 This record will be updated if another chain is added or if the
-extract sources change. Updated 2026-11-29: five more chains are loaded
-(see the last section); the comparison table still covers the first three.
+extract sources change. Updated 2026-11-29: five more chains are loaded and
+compared (see the last two sections).
 
 Related: [etl_pipeline.md](../etl_pipeline.md) ·
 [Documentation map](../README.md)
@@ -182,3 +182,27 @@ there with empty prices. Showing the new chains in the comparison is a
 separate change: the analytical tables would move from one column per
 chain to one row per chain (`chain_prices` already has that shape), and
 the queries, web app and assistant would read from it.
+
+## Update (2026-11-29): the comparison covers every chain
+
+The analytical layer, the web app and the assistant now compare all eight
+chains:
+
+- `grocery.chains` (`sql/15_chains.sql`) names every chain;
+  `CHAIN_PROFILES` in `src/agent_platform/grocery/chains.py` holds the same
+  rows, and a unit test keeps them equal.
+- `price_comparison` holds every product that any two chains price, with
+  `chain_count` and `cheapest_chain_ids` (ties included). Per-chain prices
+  are read from `chain_prices`, one row per product and chain. The
+  three-chain guard added earlier the same day is gone.
+- The Shufersal / Rami Levy / Victory price columns stay, filled as before,
+  because the labeling scripts and the analysis CSV still read them. Rows
+  that only the other chains price have NULL there.
+- "Which chain is cheapest" is reported per chain against the comparable
+  products that chain sells (win rate), since the chains' overlap differs a
+  lot. The old "among products all three sell" view has no eight-chain
+  equivalent worth showing; "sold by 3+ chains" replaces "all three" in
+  the counts.
+
+The weekly-basket results and the README's headline numbers were computed on
+three chains and are left as they were.

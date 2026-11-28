@@ -98,12 +98,10 @@ ORDER BY s.chain, s.extract_type, s.finished_at DESC
 DATA_BREAKDOWN_SQL = """
 SELECT
     ph.chain_id,
-    CASE ph.chain_id
-        WHEN 7290027600007 THEN 'Shufersal'
-        WHEN 7290058140886 THEN 'Rami Levy'
-        WHEN 7290696200003 THEN 'Victory'
-        ELSE ph.chain_id::text
-    END AS chain,
+    COALESCE(
+        (SELECT c.display_name FROM grocery.chains AS c WHERE c.chain_id = ph.chain_id),
+        ph.chain_id::text
+    ) AS chain,
     (SELECT COUNT(*) FROM grocery.stores AS s WHERE s.chain_id = ph.chain_id) AS stores,
     COUNT(DISTINCT ph.store_id) FILTER (WHERE ph.valid_to IS NULL) AS stores_with_prices,
     COUNT(DISTINCT ph.item_code) FILTER (WHERE ph.valid_to IS NULL) AS products,
@@ -123,6 +121,5 @@ SELECT
     (SELECT COUNT(*) FROM grocery.products) AS products,
     (SELECT COUNT(*) FROM grocery.price_comparison) AS comparable_products,
     (SELECT COUNT(*) FROM grocery.price_comparison
-     WHERE shufersal_price IS NOT NULL AND rami_levy_price IS NOT NULL
-       AND victory_price IS NOT NULL) AS in_all_three_chains
+     WHERE chain_count >= %s) AS in_three_or_more_chains
 """

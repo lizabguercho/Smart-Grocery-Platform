@@ -13,10 +13,16 @@ from pydantic_ai import FunctionToolset, ModelRetry, RunContext
 
 from src.agent_platform.errors import DatabaseUnavailableError
 from src.agent_platform.grocery import queries
-from src.agent_platform.grocery.chains import CHAIN_PROFILES
+from src.agent_platform.grocery.chains import (
+    CHAIN_COUNT,
+    CHAIN_PROFILES,
+    ChainProfile,
+    profile_for_chain_id,
+)
 from src.agent_platform.grocery.deps import AgentDeps
 from src.agent_platform.grocery.records import (
     CLASSIFICATION_AVAILABLE_NOTE,
+    MANY_CHAINS_THRESHOLD,
     NO_CLASSIFICATION_DATA_NOTE,
     PRICE_PRECISION,
     CategoryPriceRow,
@@ -35,7 +41,7 @@ DEFAULT_SEARCH_LIMIT = 10
 MAX_SEARCH_LIMIT = 50
 DEFAULT_CATEGORY_LIMIT = 20
 MIN_CHAINS_FOR_COMPARISON = 2
-MAX_CHAINS = 3
+MAX_CHAINS = CHAIN_COUNT
 
 SEARCH_PATTERN_TEMPLATE = "%{term}%"
 UNKNOWN_PRODUCT_MESSAGE = (
@@ -48,8 +54,8 @@ EMPTY_SEARCH_MESSAGE = (
 )
 OVERVIEW_UNAVAILABLE_MESSAGE = "The analytical layer returned no overview row."
 OVERVIEW_NOTE = (
-    "Comparable products are those sold by at least two chains, matched on "
-    "item_code (barcode). Prices are per-chain medians across that chain's "
+    "Comparable products are those sold by at least two of the chains, matched "
+    "on item_code (barcode). Prices are per-chain medians across that chain's "
     "stores, not a single store's shelf price."
 )
 
@@ -60,6 +66,18 @@ def _to_float(value: Decimal | float | None) -> float | None:
     if value is None:
         return None
     return round(float(value), PRICE_PRECISION)
+
+
+def _chain_name(chain_id: int) -> str:
+    """Display name of a chain id from the database (the id itself if unknown)."""
+
+    profile: ChainProfile | None = profile_for_chain_id(chain_id)
+    return profile.display_name if profile else str(chain_id)
+
+
+def _display_order(chain_id: int) -> int:
+    profile = profile_for_chain_id(chain_id)
+    return CHAIN_PROFILES.index(profile) if profile else len(CHAIN_PROFILES)
 
 
 def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
@@ -104,54 +122,47 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
     async def compare_product_prices(
         ctx: RunContext[AgentDeps], item_code: int
     ) -> ProductPriceComparison:
-        """Compare one product's price across Shufersal, Rami Levy and Victory.
+        """Compare one product's price across every chain that sells it.
 
-        Takes an item_code (barcode) from find_products. Reports each chain's
-        price, which chain or chains are cheapest, and how much is saved by
-        buying at the cheapest rather than the most expensive chain.
+        Takes an item_code (barcode) from find_products. Lists every chain
+        (price None where the chain does not sell it), which chain or chains
+        are cheapest, and how much is saved by buying at the cheapest rather
+        than the most expensive chain.
         """
 
-        row = await ctx.deps.database.fetch_one(
+        rows = await ctx.deps.database.fetch_all(
             queries.COMPARE_PRODUCT_PRICES_SQL, (item_code,)
         )
         # A missing product is the model passing a bad argument, not a broken
         # database, so it is handed back as a retry the model can recover from
         # rather than an error that ends the run.
-        if row is None:
+        priced = {row[3]: _to_float(row[4]) for row in rows if row[4] is not None}
+        if not priced:
             raise ModelRetry(UNKNOWN_PRODUCT_MESSAGE.format(item_code=item_code))
 
-        item_name, manufacturer = row[1], row[2]
-        raw_prices = {
-            profile.chain: row[3 + index]
-            for index, profile in enumerate(CHAIN_PROFILES)
-        }
-        best_price = _to_float(row[6])
-        worst_price = _to_float(row[7])
-        if best_price is None or worst_price is None:
-            raise ModelRetry(UNKNOWN_PRODUCT_MESSAGE.format(item_code=item_code))
-
+        known_ids = [profile.chain_id for profile in CHAIN_PROFILES]
+        extra_ids = sorted(chain_id for chain_id in priced if chain_id not in known_ids)
         prices = [
-            ChainPrice(
-                chain=profile.display_name,
-                price=_to_float(raw_prices[profile.chain]),
-            )
-            for profile in CHAIN_PROFILES
+            ChainPrice(chain=_chain_name(chain_id), price=priced.get(chain_id))
+            for chain_id in known_ids + extra_ids
         ]
+        best_price = min(priced.values())
+        worst_price = max(priced.values())
         cheapest_chains = [price.chain for price in prices if price.price == best_price]
-        available = [price for price in prices if price.price is not None]
         saving = round(worst_price - best_price, PRICE_PRECISION)
 
+        first = rows[0]
         return ProductPriceComparison(
-            item_code=row[0],
-            item_name=item_name,
-            manufacturer=manufacturer,
+            item_code=first[0],
+            item_name=first[1],
+            manufacturer=first[2],
             prices=prices,
             cheapest_chains=cheapest_chains,
             cheapest_price=best_price,
             most_expensive_price=worst_price,
             absolute_saving=saving,
             percent_saving=percent(saving, worst_price),
-            available_chain_count=len(available),
+            available_chain_count=len(priced),
         )
 
     @toolset.tool
@@ -160,35 +171,38 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
     ) -> CheapestChainSummary:
         """Count how often each chain has the lowest price overall.
 
-        Answers "which supermarket is cheapest most often". Ties are reported
-        separately rather than being awarded to one chain. Pass
-        minimum_chains=3 to restrict the answer to products stocked by all
-        three chains, which removes availability bias.
+        Answers "which supermarket is cheapest most often". Chains sell
+        different numbers of comparable products, so compare them by
+        win_rate_percent (cheapest or tied, out of the products that chain
+        sells), not by raw counts. Ties are reported separately rather than
+        being awarded to one chain. Pass a higher minimum_chains (3 or more)
+        to keep only products many chains sell, which reduces availability
+        bias.
         """
 
         floor = max(MIN_CHAINS_FOR_COMPARISON, min(minimum_chains, MAX_CHAINS))
-        row = await ctx.deps.database.fetch_one(
+        rows = await ctx.deps.database.fetch_all(
             queries.CHEAPEST_CHAIN_SUMMARY_SQL, (floor,)
         )
-        if row is None:
-            raise DatabaseUnavailableError(OVERVIEW_UNAVAILABLE_MESSAGE)
-
-        products = row[0]
+        products = rows[0][0] if rows else 0
+        tied = rows[0][1] if rows else 0
         chains = [
             ChainWinCount(
-                chain=profile.display_name,
-                outright_wins=row[1 + index],
-                best_or_tied=row[4 + index],
-                outright_win_share_percent=percent(row[1 + index], products),
+                chain=_chain_name(row[2]),
+                products_priced=row[3],
+                outright_wins=row[4],
+                best_or_tied=row[5],
+                outright_win_share_percent=percent(row[4], products),
+                win_rate_percent=percent(row[5], row[3]),
             )
-            for index, profile in enumerate(CHAIN_PROFILES)
+            for row in sorted(rows, key=lambda row: _display_order(row[2]))
         ]
         return CheapestChainSummary(
             products_considered=products,
             minimum_chains=floor,
             chains=chains,
-            tied_products=row[7],
-            tied_share_percent=percent(row[7], products),
+            tied_products=tied,
+            tied_share_percent=percent(tied, products),
         )
 
     @toolset.tool
@@ -207,18 +221,21 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
             queries.CATEGORY_PRICE_SUMMARY_SQL,
             (category, category, DEFAULT_CATEGORY_LIMIT),
         )
-        summary_rows = [
-            CategoryPriceRow(
-                category=row[0],
-                products=row[1],
-                chain_best_or_tied={
-                    profile.display_name: row[2 + index]
-                    for index, profile in enumerate(CHAIN_PROFILES)
-                },
-                average_cheapest_price=_to_float(row[5]),
+        # One row per category and winning chain; categories keep the SQL order.
+        by_category: dict[str, CategoryPriceRow] = {}
+        for name, products, average, chain_id, best_or_tied in rows:
+            row = by_category.setdefault(
+                name,
+                CategoryPriceRow(
+                    category=name,
+                    products=products,
+                    chain_best_or_tied={p.display_name: 0 for p in CHAIN_PROFILES},
+                    average_cheapest_price=_to_float(average),
+                ),
             )
-            for row in rows
-        ]
+            if chain_id is not None:
+                row.chain_best_or_tied[_chain_name(chain_id)] = best_or_tied
+        summary_rows = list(by_category.values())
         classified = sum(row.products for row in summary_rows)
         return CategoryPriceSummary(
             classified_products=classified,
@@ -240,7 +257,9 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
         on.
         """
 
-        row = await ctx.deps.database.fetch_one(queries.DATABASE_OVERVIEW_SQL)
+        row = await ctx.deps.database.fetch_one(
+            queries.DATABASE_OVERVIEW_SQL, (MANY_CHAINS_THRESHOLD,)
+        )
         if row is None:
             raise DatabaseUnavailableError(OVERVIEW_UNAVAILABLE_MESSAGE)
         category_rows = await ctx.deps.database.fetch_all(
@@ -249,7 +268,8 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
         return DatabaseOverview(
             products=row[0],
             comparable_products=row[1],
-            products_in_all_three_chains=row[2],
+            products_in_many_chains=row[2],
+            many_chains_threshold=MANY_CHAINS_THRESHOLD,
             classified_products=row[3],
             stores=row[4],
             chains=[profile.display_name for profile in CHAIN_PROFILES],
