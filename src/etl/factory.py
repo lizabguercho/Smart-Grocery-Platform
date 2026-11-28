@@ -30,7 +30,9 @@ class PipelineFactory:
         extractor = _build_extractor(chain, extract_type, options)
         parser = _build_parser(extract_type)
         loader = _build_loader(extract_type)
-        return Pipeline(extractor, parser, loader)
+        return Pipeline(
+            extractor, parser, loader, files_per_batch=options.files_per_batch
+        )
 
 
 def _build_extractor(

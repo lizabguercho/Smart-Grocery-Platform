@@ -115,3 +115,13 @@ def test_main_creates_pipeline_from_cli_flags(monkeypatch: pytest.MonkeyPatch) -
         max_pages=5,
     )
     assert created["ran"] is True
+
+
+def test_files_per_batch_defaults_and_can_be_set() -> None:
+    from src.etl.constants import DEFAULT_FILES_PER_BATCH
+
+    assert options_from_args(parse_args(["--chain", "victory"])).files_per_batch == (
+        DEFAULT_FILES_PER_BATCH
+    )
+    args = parse_args(["--chain", "victory", "--files-per-batch", "4"])
+    assert options_from_args(args).files_per_batch == 4

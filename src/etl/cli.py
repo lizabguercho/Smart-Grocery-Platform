@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import argparse
 
-from src.etl.constants import DEFAULT_MAX_FILES, DEFAULT_MAX_PAGES
+from src.etl.constants import (
+    DEFAULT_FILES_PER_BATCH,
+    DEFAULT_MAX_FILES,
+    DEFAULT_MAX_PAGES,
+)
 from src.etl.enums import Chain, ExtractType
 from src.etl.factory import PipelineFactory
 from src.etl.options import PipelineOptions
@@ -13,6 +17,7 @@ EXTRACT_HELP = "Dataset to extract."
 MAX_FILES_HELP = "Maximum number of files to download (development use)."
 MAX_PAGES_HELP = "Maximum Shufersal listing pages to scan (ignored by other chains)."
 FULL_HELP = "Download without max-files or max-pages limits."
+FILES_PER_BATCH_HELP = "Files parsed and loaded together; bounds memory use."
 DOWNLOAD_HELP = "Download source files (default). Use --no-download for local files."
 
 
@@ -48,6 +53,12 @@ def build_parser() -> argparse.ArgumentParser:
         help=FULL_HELP,
     )
     parser.add_argument(
+        "--files-per-batch",
+        type=int,
+        default=DEFAULT_FILES_PER_BATCH,
+        help=FILES_PER_BATCH_HELP,
+    )
+    parser.add_argument(
         "--download",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -67,6 +78,7 @@ def options_from_args(args: argparse.Namespace) -> PipelineOptions:
         download=args.download,
         max_files=max_files,
         max_pages=max_pages,
+        files_per_batch=args.files_per_batch,
     )
 
 
