@@ -43,8 +43,9 @@ Collect data from exactly three chains:
    HTTP as HTML listing pages with file links
    (`prices.shufersal.co.il`).
 2. **Rami Levy** — discount-oriented chain; a useful contrast to
-   Shufersal on price. Files come from Cerberus FTP
-   (`url.retail.publishedprices.co.il`).
+   Shufersal on price. Files come from the Cerberus published-prices
+   portal over HTTPS (`url.publishedprices.co.il`); see the 2026-11-28
+   update below.
 3. **Victory** — another national chain, reached through a JSON file
    catalog API (`laibcatalog.co.il`) plus HTTP download.
 
@@ -73,7 +74,7 @@ unofficial APIs for shelf prices.
 | Chain | Transport | Source |
 |-------|-----------|--------|
 | Shufersal | HTTP HTML listing → file download | `prices.shufersal.co.il` |
-| Rami Levy | FTP (Cerberus published prices) | `url.retail.publishedprices.co.il` |
+| Rami Levy | HTTPS (Cerberus published-prices portal: login → JSON listing → file download) | `url.publishedprices.co.il` |
 | Victory | HTTP JSON catalog → file download | `laibcatalog.co.il` |
 
 ## Why these three, not others
@@ -83,7 +84,7 @@ unofficial APIs for shelf prices.
 - They occupy different price positions, so category-level “who is
   cheaper?” questions are meaningful.
 - They cover the three common Israeli publish transports (HTTP listing,
-  FTP, catalog API), which is enough to prove the ETL design.
+  a login portal, catalog API), which is enough to prove the ETL design.
 - Other chains (for example Osher Ad, Carrefour, Yochananof) also
   publish files. They are out of scope unless the analysis later needs
   them.
@@ -113,3 +114,20 @@ unofficial APIs for shelf prices.
   chains. Results should not be stated as covering all retailers.
 - Local storage and ETL time are bounded by three PriceFull/Stores/
   PromoFull sources, which keeps the local database usable.
+
+## Update (2026-11-28): Rami Levy over HTTPS instead of FTP
+
+Rami Levy was first downloaded from the Cerberus FTP server
+(`url.retail.publishedprices.co.il`). That server only accepts **active**
+FTP: it refuses connections to the data ports it advertises in passive
+mode. In active mode the server connects back to the client, which works
+from a home computer (the router's FTP helper forwards it) but not from a
+Docker container, where the ETL now runs on the home server
+(`deploy/home-server`).
+
+The same Cerberus system serves the same files through its web portal
+(`url.publishedprices.co.il`): sign in with the public `RamiLevi` account,
+list the files as JSON, download each one. `rami_levy/portal.py` does
+this; file selection is unchanged. Only the transport changed, as this ADR
+intends.
+

@@ -56,11 +56,20 @@ RAMI_LEVY_UNSUPPORTED_STORE_ID = "039"
 RAMI_LEVY_PRICE_FULL_RAW_DATA_DIR = PRICE_FULL_RAW_DATA_DIR / Chain.RAMI_LEVY.value
 RAMI_LEVY_STORES_RAW_DATA_DIR = STORES_RAW_BASE_DIR / Chain.RAMI_LEVY.value
 RAMI_LEVY_PROMO_FULL_RAW_DATA_DIR = PROMO_FULL_RAW_BASE_DIR / Chain.RAMI_LEVY.value
-RAMI_LEVY_FTP_HOST = "url.retail.publishedprices.co.il"
-RAMI_LEVY_FTP_USERNAME = "RamiLevi"
-RAMI_LEVY_FTP_PASSWORD = ""
-RAMI_LEVY_FTP_TIMEOUT_SECONDS = 60
-RAMI_LEVY_FTP_PORT = 21
+# Rami Levy publishes through the Cerberus "published prices" portal. Its FTP server
+# (url.retail.publishedprices.co.il) only allows active mode, which cannot work from a
+# Docker container, so the same files are fetched from the portal's HTTPS interface.
+RAMI_LEVY_PORTAL_BASE_URL = "https://url.publishedprices.co.il"
+RAMI_LEVY_PORTAL_LOGIN_PAGE_PATH = "/login"
+RAMI_LEVY_PORTAL_LOGIN_PATH = "/login/user"
+RAMI_LEVY_PORTAL_FILES_PAGE_PATH = "/file"
+RAMI_LEVY_PORTAL_LIST_PATH = "/file/json/dir"
+RAMI_LEVY_PORTAL_DOWNLOAD_PATH = "/file/d/{name}"
+RAMI_LEVY_PORTAL_USERNAME = "RamiLevi"
+RAMI_LEVY_PORTAL_PASSWORD = ""
+RAMI_LEVY_PORTAL_TIMEOUT_SECONDS = 60
+RAMI_LEVY_PORTAL_LIST_PAGE_SIZE = 100_000  # the listing is paged; one page holds every file
+RAMI_LEVY_PORTAL_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 
 # Victory identification / HTTP API source (laibcatalog)
 VICTORY_PRICE_FULL_RAW_DATA_DIR = PRICE_FULL_RAW_DATA_DIR / Chain.VICTORY.value

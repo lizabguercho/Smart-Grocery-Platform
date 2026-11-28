@@ -150,7 +150,7 @@ cli.py
   → rami_levy/extractor.py extract_stores()
        │
        ├── download=True (default)
-       │     download_store_files()      FTP listing → data/raw/stores/rami_levy/
+       │     download_store_files()      portal listing → data/raw/stores/rami_levy/
        │
        └── --no-download
              list_local_stores_files()   *Stores* already in data/raw/stores/rami_levy/
@@ -161,10 +161,11 @@ Files:
 | File | Job |
 |---|---|
 | `src/data_extraction/rami_levy/extractor.py` | Rami Levy shopper (`extract_stores`) |
-| `src/data_extraction/rami_levy/download.py` | Cerberus FTP listing + download |
+| `src/data_extraction/rami_levy/download.py` | Rami Levy file selection; downloads through `portal.py` |
+| `src/data_extraction/rami_levy/portal.py` | Published-prices portal: login, JSON listing, file download |
 
 Parse and load are the same as Shufersal. Only the download transport is
-different (FTP instead of HTTP). Rami Levy Stores files are uncompressed
+different (a signed-in HTTPS portal instead of public listing pages). Rami Levy Stores files are uncompressed
 `.xml`, not `.gz`.
 
 ### Victory Stores path

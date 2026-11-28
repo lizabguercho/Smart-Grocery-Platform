@@ -124,7 +124,7 @@ Canonical ETL document. Covers:
 
 - one CLI: `python -m src.etl --chain … --extract …`
 - Strategy + Factory + Pipeline
-- how Shufersal (HTTP), Rami Levy (FTP), and Victory (API) differ
+- how Shufersal (HTTP), Rami Levy (HTTPS portal), and Victory (API) differ
 - PriceFull staging → `products` → `product_prices`
 - PromoFull → `promotions` / `promotion_groups` / `promotion_items`
 - keys, validation, and known gaps (PromoFull item codes missing from
