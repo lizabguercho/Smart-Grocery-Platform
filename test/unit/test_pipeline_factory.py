@@ -74,3 +74,13 @@ def test_factory_wires_promo_full_strategies(
     assert isinstance(pipeline.parser, PromoFullParser)
     assert isinstance(pipeline.loader, PromoFullLoader)
     assert pipeline.extractor.extract_type is ExtractType.PROMO_FULL
+
+
+def test_factory_passes_the_batch_size_to_the_pipeline() -> None:
+    pipeline = PipelineFactory.create(
+        chain=Chain.SHUFERSAL,
+        extract_type=ExtractType.PRICES_FULL,
+        options=PipelineOptions(download=False, files_per_batch=7),
+    )
+
+    assert pipeline.files_per_batch == 7

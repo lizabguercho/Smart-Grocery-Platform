@@ -55,7 +55,10 @@ Why these three chains, and how files are extracted, is recorded in
 
 ## Architecture Principles
 
-- **Pipeline:** `Pipeline` always runs extract → parse → load.
+- **Pipeline:** `Pipeline` always runs extract → parse → load. It extracts once,
+  then parses and loads the files in batches (`--files-per-batch`, default 10), so
+  memory stays bounded however many stores a chain has. A failed batch is
+  reported, the other batches still load, and the run then fails naming it.
 - **Strategy:** `Extractor`, `Parser`, and `Loader` are interchangeable.
 - **Factory:** `PipelineFactory` wires the trio from `Chain` +
   `ExtractType` + `PipelineOptions`.
@@ -90,6 +93,7 @@ uv run python -m src.etl --chain victory --extract promo_full --full
 | `--max-pages` | Shufersal listing-page cap (default `2`; ignored by other chains) |
 | `--full` | No `max-files` or `max-pages` limit |
 | `--download` / `--no-download` | Download sources, or use files already in `data/raw/price_full/<chain>/`, `data/raw/stores/<chain>/`, or `data/raw/promo_full/<chain>/` |
+| `--files-per-batch` | Files parsed and loaded together (default 10). Bounds memory: ~380 MB per batch of Shufersal stores |
 
 
 ## Chain Extraction Methods
