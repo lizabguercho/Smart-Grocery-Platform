@@ -30,8 +30,11 @@ def test_apply_schema_runs_the_files_in_order() -> None:
     assert len(executed) == len(migrate.SCHEMA_FILES)
     assert "CREATE SCHEMA IF NOT EXISTS grocery" in executed[0]
     # The views already read price_history when the old product_prices table is converted.
-    assert executed.index(next(sql for sql in executed if "latest_product_prices" in sql)) < len(executed) - 1
-    assert "DROP TABLE grocery.product_prices" in executed[-1]
+    conversion = migrate.SCHEMA_FILES.index("12_price_history.sql")
+    assert executed.index(next(sql for sql in executed if "latest_product_prices" in sql)) < conversion
+    assert "DROP TABLE grocery.product_prices" in executed[conversion]
+    # Per-chain product names come after the products table exists.
+    assert "grocery.product_chain_names" in executed[-1]
 
 
 def test_reader_role_gets_only_select_and_a_read_only_default() -> None:

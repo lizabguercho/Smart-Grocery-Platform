@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from src.data_extraction.models import PriceFullProduct, Promotion, Store
 from src.database_loader.connection import get_connection
+from src.database_loader.product_names import ChainItemName, choose_item_names
 
 
 def load_products_to_staging(products: list[PriceFullProduct]) -> None:
@@ -117,7 +118,7 @@ def load_products() -> None:
                 ORDER BY item_code, extraction_date DESC
                 ON CONFLICT (item_code)
                 DO UPDATE SET
-                    item_name = EXCLUDED.item_name,
+                    -- item_name is chosen across chains by refresh_product_names
                     manufacture_name = EXCLUDED.manufacture_name,
                     manufacture_country = EXCLUDED.manufacture_country,
                     manufacture_item_description = EXCLUDED.manufacture_item_description,
@@ -126,9 +127,11 @@ def load_products() -> None:
                     unit_of_measure = EXCLUDED.unit_of_measure,
                     is_weighted = EXCLUDED.is_weighted,
                     qty_in_package = EXCLUDED.qty_in_package,
-                    item_type = EXCLUDED.item_type;;
+                    item_type = EXCLUDED.item_type;
                 """
         )
+        load_product_chain_names(cur)
+        refresh_product_names(cur)
         cur.execute(
             """
                 SELECT COUNT(*)
@@ -137,6 +140,82 @@ def load_products() -> None:
         )
         row_count = cur.fetchone()[0]
         print(f"Products table now contains {row_count} products.")
+
+
+def load_product_chain_names(cur) -> None:
+    """Keep the latest name each chain publishes for each item_code.
+
+    Within one chain and extraction date, stores can disagree; the longest
+    name wins so a cut-off copy never hides a full one.
+    """
+
+    cur.execute(
+        """
+            INSERT INTO grocery.product_chain_names (
+                item_code,
+                chain_id,
+                item_name,
+                extraction_date
+            )
+            SELECT DISTINCT ON (item_code, chain_id)
+                item_code,
+                chain_id,
+                TRIM(item_name),
+                extraction_date
+            FROM grocery.products_staging
+            WHERE item_code IS NOT NULL
+              AND chain_id IS NOT NULL
+              AND NULLIF(TRIM(item_name), '') IS NOT NULL
+            ORDER BY item_code, chain_id, extraction_date DESC,
+                     LENGTH(TRIM(item_name)) DESC, TRIM(item_name)
+            ON CONFLICT (item_code, chain_id)
+            DO UPDATE SET
+                item_name = EXCLUDED.item_name,
+                extraction_date = EXCLUDED.extraction_date
+            WHERE EXCLUDED.extraction_date >= grocery.product_chain_names.extraction_date;
+            """
+    )
+
+
+def refresh_product_names(cur) -> int:
+    """Set products.item_name for the staged item_codes from every chain's name.
+
+    The rule is in product_names.py. A product sold by several chains is
+    recomputed in each chain's batch, so after a full refresh its name has
+    seen every chain. Returns the number of products updated.
+    """
+
+    cur.execute(
+        """
+            SELECT item_code, chain_id, item_name, extraction_date
+            FROM grocery.product_chain_names
+            WHERE item_code IN (SELECT DISTINCT item_code FROM grocery.products_staging);
+            """
+    )
+    candidates = [
+        ChainItemName(
+            item_code=int(item_code),
+            chain_id=str(chain_id),
+            item_name=item_name,
+            extraction_date=extraction_date,
+        )
+        for item_code, chain_id, item_name, extraction_date in cur.fetchall()
+    ]
+    choices = choose_item_names(candidates)
+    cur.executemany(
+        """
+            UPDATE grocery.products
+            SET item_name = %s,
+                item_name_chain_id = %s,
+                item_name_match = %s
+            WHERE item_code = %s;
+            """,
+        [
+            (choice.item_name, int(choice.chain_id), choice.match.value, choice.item_code)
+            for choice in choices
+        ],
+    )
+    return len(choices)
 
 
 # Price history: a new row in grocery.price_history only when a price changes.
