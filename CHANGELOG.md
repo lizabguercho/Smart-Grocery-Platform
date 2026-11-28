@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Product categories loader: `python -m src.database_loader.categories <csv>`
+  upserts a categories file into `grocery.product_classification`. A model
+  prediction (`tfidf_linear_svm`) never replaces a label; the file is built
+  outside the repository, since the SuperCompare labels stay out of this
+  public repo. CSV files in `deploy/home-server/` are git-ignored
+
 - Product names, brands and sizes from Open Food Facts and Open Beauty Facts,
   matched by barcode into `grocery.product_external_data`
   (`sql/14_product_external_data.sql`, `python -m src.database_loader.open_food_facts`).
