@@ -73,6 +73,10 @@ RAMI_LEVY_PORTAL_TIMEOUT_SECONDS = 60
 RAMI_LEVY_PORTAL_LIST_PAGE_SIZE = 100_000  # the listing is paged; one page holds every file
 RAMI_LEVY_PORTAL_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 
+# Saved category classifier (trained from the labels in the database, never in the image:
+# the labels come from SuperCompare). On the home server this folder is a Docker volume.
+CATEGORY_MODEL_DIR = Path("data/models/category_classifier")
+
 # Open Food Facts / Open Beauty Facts: open product databases (ODbL), matched by barcode.
 # Their official exports are single files meant for download, one request each.
 OPEN_FOOD_FACTS_RAW_DATA_DIR = Path("data/raw/open_food_facts")

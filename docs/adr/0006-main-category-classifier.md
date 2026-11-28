@@ -158,3 +158,15 @@ products. Fixed 12-class label IDs live in
 classifier remains **TF-IDF + Linear SVM**. The transformer extra is
 optional (`uv sync --group transformers`) and is not required to
 rebuild the published analysis.
+
+## Later update (28 November 2026): saved model, used at every refresh
+
+The winning setup (TF-IDF + Linear SVM, item name + manufacturer) is now
+trained **once** from the labels in `grocery.product_classification` and
+saved (`python -m src.database_loader.classify train --version X.Y.Z`, model
+in the server's `models` volume, never in the public image). Every refresh
+loads it and classifies only comparable products without a category; it never
+retrains, and a prediction never replaces a label. Retraining is a deliberate,
+versioned step: see [docs/models/category-classifier/CHANGELOG.md](../models/category-classifier/CHANGELOG.md).
+Version 1.0.0, on the recovered full names: held-out accuracy 0.8683, macro-F1
+0.8544.
