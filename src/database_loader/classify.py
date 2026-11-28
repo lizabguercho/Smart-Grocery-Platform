@@ -39,6 +39,7 @@ FROM grocery.product_classification AS pc
 JOIN grocery.products AS p USING (item_code)
 WHERE pc.classification_method <> ALL(%s)
   AND pc.include_in_analysis
+ORDER BY pc.item_code  -- a fixed order gives the same split, model and score on every database
 """
 UNCLASSIFIED_SQL = """
 SELECT c.item_code::text, COALESCE(p.item_name, ''), p.manufacture_name
