@@ -2,7 +2,7 @@
 
 The same barcode (``item_code``) is sold by several chains, and each chain
 publishes its own ``ItemName``. Some feeds cut names at a fixed length
-(Shufersal at 24 characters), so keeping "the name from the last file
+(Shufersal at 24 characters, Rami Levy at 20), so keeping "the name from the last file
 loaded" throws away the full name another chain publishes.
 
 Rule, applied per item_code:
@@ -28,12 +28,18 @@ from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 
-from src.data_extraction.data_extraction_config import SHUFERSAL_CHAIN_ID
+from src.data_extraction.data_extraction_config import (
+    RAMI_LEVY_CHAIN_ID,
+    SHUFERSAL_CHAIN_ID,
+)
 
-# Maximum ItemName length a chain's feed allows. A name of exactly this
-# length is probably cut off. Measured on the raw Shufersal PriceFull files
-# (2026-08-04): no name is longer than 24 characters and 44 % are exactly 24.
-CHAIN_NAME_LENGTH_CAPS: Mapping[str, int] = {SHUFERSAL_CHAIN_ID: 24}
+# ItemName length at which a chain's feed cuts names. A name of exactly this
+# length is probably cut off. Measured on grocery.product_chain_names after
+# the 2026-11-28 full refresh:
+# - Shufersal: 35.7 % of names exactly 24 (most of its feed stops at 24).
+# - Rami Levy: no name longer than 20, 65.2 % exactly 20.
+# - Victory: names up to 50, only 4.5 % at 24 and 4.1 % at 20: no cap.
+CHAIN_NAME_LENGTH_CAPS: Mapping[str, int] = {SHUFERSAL_CHAIN_ID: 24, RAMI_LEVY_CHAIN_ID: 20}
 
 
 class NameMatch(str, Enum):
