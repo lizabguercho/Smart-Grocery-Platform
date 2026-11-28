@@ -4,7 +4,9 @@
     uv run python -m src.database_loader.refresh --sample   # a few files per chain
 
 Stores first (prices refer to them), then full prices, for Shufersal, Rami Levy
-and Victory, then sql/refresh_analytics.sql. A chain that fails is logged and
+and Victory, then sql/refresh_analytics.sql, then the saved category model
+classifies comparable products that have no category yet (src/database_loader/classify.py;
+it never retrains). A chain that fails is logged and
 skipped, so one unreachable site does not leave the others stale; the exit code
 is non-zero if anything failed.
 
@@ -20,6 +22,7 @@ import argparse
 import logging
 import sys
 
+from src.database_loader.classify import classify_new_products
 from src.database_loader.connection import get_connection
 from src.database_loader.migrate import SQL_DIRECTORY
 from src.database_loader.progress import RefreshRecorder
@@ -39,7 +42,9 @@ STEP_FAILED_LOG = "%s / %s failed; continuing with the next step"
 ANALYTICS_LOG = "Rebuilding chain_prices and price_comparison"
 SUMMARY_LOG = "Refresh finished with %d failed step(s): %s"
 
-ANALYTICS_STEP = ("all", "analytics")  # recorded as the run's last step
+ANALYTICS_STEP = ("all", "analytics")
+CATEGORIES_STEP = ("all", "categories")  # recorded as the run's last step
+CATEGORIES_FAILED_LOG = "Categories not updated: %s"
 
 
 class RefreshMode:
@@ -105,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     failed: list[str] = []
     with RefreshRecorder() as recorder:
-        recorder.start_run(mode, steps_total=len(steps) + 1)
+        recorder.start_run(mode, steps_total=len(steps) + 2)
         for position, (chain, extract) in enumerate(steps, start=1):
             LOGGER.info(STEP_LOG, chain.value, extract.value)
             step = recorder.start_step(position, chain.value, extract.value)
@@ -125,6 +130,16 @@ def main(argv: list[str] | None = None) -> int:
             recorder.finish_run(failed + ["analytics"])
             raise
         analytics.finish()
+        categories = recorder.start_step(len(steps) + 2, *CATEGORIES_STEP)
+        try:
+            classify_new_products()
+        # Prices are loaded either way; a missing model only leaves new products unclassified.
+        except Exception as error:  # noqa: BLE001 - reported as this step's failure
+            LOGGER.error(CATEGORIES_FAILED_LOG, error)
+            failed.append("categories")
+            categories.finish(error)
+        else:
+            categories.finish()
         recorder.finish_run(failed)
     if failed:
         LOGGER.error(SUMMARY_LOG, len(failed), ", ".join(failed))

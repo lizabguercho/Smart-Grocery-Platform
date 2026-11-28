@@ -8,6 +8,7 @@ import pytest
 
 from src.database_loader import migrate, refresh
 from src.etl.enums import Chain, ExtractType
+from src.product_classification.category_model import ModelNotFoundError
 
 
 def test_every_schema_file_exists_and_is_idempotent() -> None:
@@ -62,7 +63,15 @@ def recorder():
         yield fake
 
 
-def test_refresh_loads_stores_then_prices_for_every_chain_then_analytics(recorder) -> None:
+@pytest.fixture(autouse=True)
+def no_classification():
+    """The category step is tested on its own; here it succeeds and does nothing."""
+
+    with patch.object(refresh, "classify_new_products", return_value=0) as classify:
+        yield classify
+
+
+def test_refresh_loads_stores_then_prices_for_every_chain_then_analytics(recorder, no_classification) -> None:
     with (
         patch.object(refresh, "run_step") as run_step,
         patch.object(refresh, "refresh_analytics") as analytics,
@@ -75,7 +84,8 @@ def test_refresh_loads_stores_then_prices_for_every_chain_then_analytics(recorde
     assert calls[0] == (Chain.SHUFERSAL, ExtractType.STORES, False)
     assert calls[1] == (Chain.SHUFERSAL, ExtractType.PRICES_FULL, False)
     analytics.assert_called_once()
-    recorder.start_run.assert_called_once_with("full", steps_total=2 * len(Chain) + 1)
+    no_classification.assert_called_once()
+    recorder.start_run.assert_called_once_with("full", steps_total=2 * len(Chain) + 2)
     recorder.finish_run.assert_called_once_with([])
 
 
@@ -92,7 +102,7 @@ def test_refresh_keeps_going_when_one_chain_fails(recorder) -> None:
 
     assert code == 1
     analytics.assert_called_once()
-    recorder.start_run.assert_called_once_with("sample", steps_total=2 * len(Chain) + 1)
+    recorder.start_run.assert_called_once_with("sample", steps_total=2 * len(Chain) + 2)
     recorder.finish_run.assert_called_once_with(["victory/stores", "victory/prices_full"])
 
 
@@ -104,7 +114,20 @@ def test_analytics_only_skips_downloads(recorder) -> None:
         refresh.main(["--analytics-only"])
 
     run_step.assert_not_called()
-    recorder.start_run.assert_called_once_with("analytics-only", steps_total=1)
+    recorder.start_run.assert_called_once_with("analytics-only", steps_total=2)
+
+
+def test_missing_category_model_fails_only_that_step(recorder, no_classification) -> None:
+    no_classification.side_effect = ModelNotFoundError("no saved category model")
+    with (
+        patch.object(refresh, "run_step"),
+        patch.object(refresh, "refresh_analytics") as analytics,
+    ):
+        code = refresh.main([])
+
+    assert code == 1
+    analytics.assert_called_once()
+    recorder.finish_run.assert_called_once_with(["categories"])
 
 
 def test_full_refresh_lifts_the_file_limits() -> None:

@@ -23,12 +23,12 @@ COPY src ./src
 COPY sql ./sql
 COPY web ./web
 
-# Unprivileged user; downloaded supermarket files live in a volume
+# Unprivileged user; downloaded supermarket files and the saved category model live in volumes
 RUN useradd --create-home --uid 10001 app \
- && mkdir -p /app/data/raw \
+ && mkdir -p /app/data/raw /app/data/models \
  && chown -R app:app /app/data
 USER app
-VOLUME ["/app/data/raw"]
+VOLUME ["/app/data/raw", "/app/data/models"]
 
 ENV AGENT_SERVER_HOST=0.0.0.0 \
     AGENT_SERVER_PORT=8000

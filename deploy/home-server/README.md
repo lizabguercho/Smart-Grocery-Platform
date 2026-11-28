@@ -113,6 +113,8 @@ The full text log of each refresh is still in `refresh.log`, and the app's in `d
 | Load prices now | `powershell -ExecutionPolicy Bypass -File .\refresh-data.ps1` |
 | Load names and sizes from Open Food Facts (about 2 min, re-run monthly) | `docker compose --profile tools run --rm --entrypoint python etl -m src.database_loader.open_food_facts` |
 | Load product categories from `product_classification.csv` (next to `compose.yaml`) | `docker compose --profile tools run --rm -v "${PWD}\product_classification.csv:/tmp/product_classification.csv:ro" --entrypoint python etl -m src.database_loader.categories /tmp/product_classification.csv` |
+| Train the category model (once, then only when labels change; each refresh reuses it). First `git pull` in `C:\SmartGrocery\app`: `update.ps1` updates the image, not `compose.yaml`, and without the `models` volume the model would vanish with the container. Then run `predict` to check it was kept | `docker compose --profile tools run --rm --entrypoint python etl -m src.database_loader.classify train --version 1.0.0` |
+| Classify new comparable products now (the refresh does it after each load) | `docker compose --profile tools run --rm --entrypoint python etl -m src.database_loader.classify predict` |
 | Follow a refresh | the **Admin** tab, or `Get-Content refresh.log -Wait -Tail 20` |
 | Logs | `docker compose logs -f app` |
 | Query the database | `docker compose exec db psql -U grocery -d grocery` |

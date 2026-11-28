@@ -87,6 +87,7 @@ services:
       <<: *owner-db
     volumes:
       - raw:/app/data/raw
+      - models:/app/data/models   # the saved category model (trained once, reused by every refresh)
     depends_on:
       migrate: { condition: service_completed_successfully }
     mem_limit: ${ETL_MEMORY_LIMIT:-2g}
@@ -95,3 +96,4 @@ services:
 volumes:
   pgdata:
   raw:
+  models:

@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Saved category classifier (category-classifier 1.0.0): trained once from
+  the labels in the database (`python -m src.database_loader.classify train`),
+  stored in the server's `models` volume, and reused by every refresh to
+  classify new comparable products. It never retrains on its own, refuses a
+  model saved by another scikit-learn version, and never replaces a label
+
 - Product categories loader: `python -m src.database_loader.categories <csv>`
   upserts a categories file into `grocery.product_classification`. A model
   prediction (`tfidf_linear_svm`) never replaces a label; the file is built
