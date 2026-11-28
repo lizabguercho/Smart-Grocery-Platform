@@ -3,17 +3,9 @@
 -- Database Indexes
 -- ==========================================
 
--- Speed up searches by product
-CREATE INDEX IF NOT EXISTS idx_product_prices_item_code
-ON grocery.product_prices (item_code);
-
--- Speed up searches by store
-CREATE INDEX IF NOT EXISTS idx_product_prices_store_id
-ON grocery.product_prices (store_id);
-
--- Speed up searches by extraction date
-CREATE INDEX IF NOT EXISTS idx_product_prices_extraction_date
-ON grocery.product_prices (extraction_date);
+-- Speed up price history searches by product (all chains and stores)
+CREATE INDEX IF NOT EXISTS idx_price_history_item_code
+ON grocery.price_history (item_code, valid_from);
 
 -- Speed up promotion searches by store
 CREATE INDEX IF NOT EXISTS idx_promotions_store_id

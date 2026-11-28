@@ -24,32 +24,45 @@ CREATE TABLE IF NOT EXISTS grocery.products (
 );
 
 -- ==========================================
--- Product Prices
--- Historical prices for each product in each
--- store on every extraction date
+-- Price History
+-- One row per price period of a product in a store: a new row only when the
+-- price changes. [valid_from, valid_to) is the period; valid_to NULL = the
+-- current price. last_seen = the newest file that still showed this price.
+-- (Replaces the old product_prices table, which kept a full copy every day:
+-- sql/12_price_history.sql converts it.)
 -- ==========================================
 
-CREATE TABLE IF NOT EXISTS grocery.product_prices (
-    item_code BIGINT NOT NULL,
+CREATE TABLE IF NOT EXISTS grocery.price_history (
+    chain_id BIGINT NOT NULL,
     store_id INTEGER NOT NULL,
+    item_code BIGINT NOT NULL,
+    valid_from DATE NOT NULL,
+    valid_to DATE,
+    last_seen DATE NOT NULL,
     item_price NUMERIC(10,2),
     unit_of_measure_price NUMERIC(10,2),
     price_update_time TIMESTAMP,
     last_sale_date_time TIMESTAMP,
     item_status INTEGER,
     allow_discount BOOLEAN,
-    chain_id BIGINT NOT NULL,
     sub_chain_id INTEGER,
     source_file TEXT,
-    extraction_date DATE NOT NULL,
 
-    CONSTRAINT product_prices_pk
-        PRIMARY KEY (chain_id, store_id, item_code, extraction_date),
+    CONSTRAINT price_history_pk
+        PRIMARY KEY (chain_id, store_id, item_code, valid_from),
 
-    CONSTRAINT product_prices_product_fk
+    CONSTRAINT price_history_period_check
+        CHECK (valid_to IS NULL OR valid_to > valid_from),
+
+    CONSTRAINT price_history_product_fk
         FOREIGN KEY (item_code)
         REFERENCES grocery.products(item_code)
 );
+
+-- At most one current price per product and store (also the loader's lookup).
+CREATE UNIQUE INDEX IF NOT EXISTS price_history_current_idx
+ON grocery.price_history (chain_id, store_id, item_code)
+WHERE valid_to IS NULL;
 
 -- ==========================================
 -- Shufersal Staging

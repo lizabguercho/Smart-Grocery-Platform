@@ -17,7 +17,7 @@ from test.unit.test_chat_routes import make_config
 
 NOW = datetime.now(UTC)
 HEALTH = ("17.2", NOW - timedelta(hours=5), 2_500_000_000, 4, 100, 1, Decimal("99.1"), Decimal("0.4"))
-TABLES = [("product_prices", 2_700_000, 900_000_000, 2_700_000, 12, NOW)]
+TABLES = [("price_history", 2_700_000, 900_000_000, 2_700_000, 12, NOW)]
 RUN = (7, NOW - timedelta(minutes=20), None, "running", "full", 7, None)
 STEPS = [
     (1, 1, "shufersal", "stores", NOW - timedelta(minutes=20), NOW - timedelta(minutes=19),
@@ -59,7 +59,7 @@ def test_database_health_reports_size_connections_and_tables(client) -> None:
     assert (body["connections"], body["max_connections"]) == (4, 100)
     assert body["cache_hit_percent"] == 99.1
     assert body["tables"][0] == {
-        "name": "product_prices", "rows": 2_700_000, "size_bytes": 900_000_000,
+        "name": "price_history", "rows": 2_700_000, "size_bytes": 900_000_000,
         "inserted": 2_700_000, "updated": 12, "last_analyzed": body["tables"][0]["last_analyzed"],
     }
 

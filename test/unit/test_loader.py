@@ -1,5 +1,14 @@
+from datetime import date
+
 from src.data_extraction.models import Store
 from src.database_loader.loader import (
+    CLOSED_PRICES_SQL,
+    CORRECTED_PRICES_SQL,
+    DROP_INCOMING_PRICES_SQL,
+    INCOMING_PRICES_SQL,
+    OPENED_PRICES_SQL,
+    UNCHANGED_PRICES_SQL,
+    PriceChanges,
     clear_staging,
     load_product_prices,
     load_products,
@@ -22,18 +31,40 @@ def test_load_products_upserts_from_staging(patch_loader_connection) -> None:
     assert "FROM grocery.products" in count_sql
 
 
-def test_load_product_prices_upserts_from_staging(patch_loader_connection) -> None:
+def test_load_product_prices_applies_each_staged_date_in_order(patch_loader_connection) -> None:
     _, cursor = patch_loader_connection
-    cursor.fetchone_value = (20,)
+    cursor.fetchall_value = [(date(2026, 11, 27),), (date(2026, 11, 28),)]
 
     load_product_prices()
 
-    insert_sql, _ = cursor.executed[0]
-    count_sql, _ = cursor.executed[1]
+    statements = [sql for sql, _ in cursor.executed]
+    assert "SELECT DISTINCT extraction_date" in statements[0]
+    dated = [params for sql, params in cursor.executed if sql == INCOMING_PRICES_SQL]
+    assert dated == [(date(2026, 11, 27),), (date(2026, 11, 28),)]
+    first_date = statements[1:8]
+    assert first_date == [
+        DROP_INCOMING_PRICES_SQL, INCOMING_PRICES_SQL, UNCHANGED_PRICES_SQL,
+        CORRECTED_PRICES_SQL, CLOSED_PRICES_SQL, OPENED_PRICES_SQL, DROP_INCOMING_PRICES_SQL,
+    ]
 
-    assert "INSERT INTO grocery.product_prices" in insert_sql
-    assert "ON CONFLICT" in insert_sql
-    assert "FROM grocery.product_prices" in count_sql
+
+def test_load_product_prices_counts_changes(patch_loader_connection) -> None:
+    _, cursor = patch_loader_connection
+    cursor.fetchall_value = [(date(2026, 11, 28),)]
+    cursor.rowcount = 5  # the fake reports 5 rows for every statement
+
+    changes = load_product_prices()
+
+    # 5 opened periods, of which 5 replace a closed one: 0 brand new
+    assert changes == PriceChanges(unchanged=5, changed=5, corrected=5, new=0)
+
+
+def test_price_history_only_writes_rows_when_the_price_changes() -> None:
+    assert "INSERT" not in UNCHANGED_PRICES_SQL
+    assert "IS NOT DISTINCT FROM" in UNCHANGED_PRICES_SQL
+    assert "SET valid_to = i.seen_on" in CLOSED_PRICES_SQL
+    assert "INSERT INTO grocery.price_history" in OPENED_PRICES_SQL
+    assert "h.valid_to IS NULL" in OPENED_PRICES_SQL
 
 
 def test_clear_staging_truncates_staging_table(patch_loader_connection) -> None:

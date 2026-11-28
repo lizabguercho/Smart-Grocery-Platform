@@ -8,18 +8,19 @@
 -- built from the repository alone. Safe to run more than once.
 -- Their content is rebuilt from the latest prices by sql/refresh_analytics.sql.
 
--- Latest price of each product in each store: the newest extraction only.
+-- Latest price of each product in each store: the current period of the price history.
+-- extraction_date = the newest file that showed it (same columns as before the history).
 CREATE OR REPLACE VIEW grocery.latest_product_prices AS
-SELECT DISTINCT ON (pp.chain_id, pp.store_id, pp.item_code)
-    pp.item_code,
-    pp.store_id,
-    pp.chain_id,
-    pp.item_price,
-    pp.unit_of_measure_price,
-    pp.price_update_time,
-    pp.extraction_date
-FROM grocery.product_prices AS pp
-ORDER BY pp.chain_id, pp.store_id, pp.item_code, pp.extraction_date DESC;
+SELECT
+    ph.item_code,
+    ph.store_id,
+    ph.chain_id,
+    ph.item_price,
+    ph.unit_of_measure_price,
+    ph.price_update_time,
+    ph.last_seen AS extraction_date
+FROM grocery.price_history AS ph
+WHERE ph.valid_to IS NULL;
 
 -- One representative (median store) price per comparable product and chain.
 CREATE TABLE IF NOT EXISTS grocery.chain_prices (

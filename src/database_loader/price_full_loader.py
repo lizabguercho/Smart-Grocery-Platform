@@ -7,7 +7,7 @@ from src.database_loader.loader import (
     load_products,
     load_products_to_staging,
 )
-from src.database_loader.validation import validate_product_prices, validate_staging
+from src.database_loader.validation import validate_staging
 from src.etl.protocols import Loader
 
 
@@ -17,6 +17,5 @@ class PriceFullLoader(Loader[PriceFullProduct]):
         load_products_to_staging(products)
         validate_staging()
         load_products()
-        load_product_prices()
-        validate_product_prices()
+        load_product_prices()  # the price_history foreign key rejects unknown products
         clear_staging()

@@ -50,7 +50,7 @@ FINISH_BATCH_SQL = """
 WITH sizes AS (
     SELECT
         MAX(n_live_tup) FILTER (WHERE relname = 'products') AS products_total,
-        MAX(n_live_tup) FILTER (WHERE relname = 'product_prices') AS prices_total
+        MAX(n_live_tup) FILTER (WHERE relname = 'price_history') AS prices_total
     FROM pg_stat_user_tables
     WHERE schemaname = 'grocery'
 )
