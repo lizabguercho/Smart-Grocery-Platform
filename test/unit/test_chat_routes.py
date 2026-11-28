@@ -85,21 +85,22 @@ def sse_events(body: str) -> list[tuple[str, dict]]:
     return events
 
 
-def test_root_serves_chat_ui(client) -> None:
+def test_root_serves_the_web_app(client) -> None:
     response = client.get("/")
 
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-    assert "Smart Grocery Platform" in response.text
-    assert 'id="messages-container"' in response.text
+    assert "Smart Grocery" in response.text
+    assert '<main id="app">' in response.text
 
 
-def test_ui_alias_serves_chat_ui(client) -> None:
+def test_ui_serves_the_analyst_chat_ui(client) -> None:
     response = client.get("/ui")
 
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
     assert "Smart Grocery Platform" in response.text
+    assert 'id="messages-container"' in response.text
 
 
 def test_favicon_returns_no_content(client) -> None:

@@ -1,8 +1,8 @@
 """FastAPI application factory.
 
 The database pool and the toolsets are built once in the lifespan and shared by
-every request. Building them per request would reconnect to a remote Supabase
-database on every question, and would reload the skills from disk each time.
+every request. Building them per request would reconnect to the database on
+every question, and would reload the skills from disk each time.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic_ai.models import Model
 
 from src.agent_platform.api.routes import build_router
+from src.agent_platform.api.web_routes import build_web_router, mount_web_app
 from src.agent_platform.chat_service.conversations import (
     ConversationStore,
     InMemoryConversationStore,
@@ -114,6 +115,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.include_router(build_router())
+    app.include_router(build_web_router())
 
     @app.exception_handler(ChatServiceError)
     async def handle_chat_service_error(
@@ -130,4 +132,5 @@ def create_app(
             headers=headers,
         )
 
+    mount_web_app(app)
     return app
