@@ -6,13 +6,15 @@ can watch the database but never change it.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 import pydantic
 from fastapi import APIRouter, Query, Request
 
 from src.agent_platform.grocery.admin_queries import (
+    DATA_BREAKDOWN_SQL,
+    DATA_TOTALS_SQL,
     DATABASE_HEALTH_SQL,
     PREVIOUS_STEP_SECONDS_SQL,
     RECENT_RUNS_SQL,
@@ -23,6 +25,7 @@ from src.agent_platform.grocery.admin_queries import (
 )
 
 DATABASE_PATH = "/api/admin/database"
+DATA_PATH = "/api/admin/data"
 RUNS_PATH = "/api/admin/runs"
 RUN_PATH = "/api/admin/runs/{run_id}"
 LATEST_RUN_PATH = "/api/admin/runs/latest"
@@ -56,6 +59,29 @@ class DatabaseHealth(pydantic.BaseModel):
     cache_hit_percent: float | None
     longest_query_seconds: float
     tables: list[TableSize]
+
+
+class ChainData(pydantic.BaseModel):
+    """One chain's share of the price rows (a price row = one product in one store)."""
+
+    chain_id: int
+    chain: str
+    stores: int
+    stores_with_prices: int
+    products: int
+    current_prices: int
+    price_changes: int
+    price_changes_7_days: int
+    history_records: int
+    history_since: date | None
+    latest_file: date | None
+
+
+class DataBreakdown(pydantic.BaseModel):
+    products: int
+    comparable_products: int
+    in_all_three_chains: int
+    chains: list[ChainData]
 
 
 class RunSummary(pydantic.BaseModel):
@@ -154,6 +180,26 @@ def build_admin_router() -> APIRouter:
                     inserted=row[3], updated=row[4], last_analyzed=row[5],
                 )
                 for row in tables
+            ],
+        )
+
+    @router.get(DATA_PATH, response_model=DataBreakdown)
+    async def data_breakdown(request: Request) -> DataBreakdown:
+        """What the rows are: stores, products, current prices and price changes per chain."""
+
+        database = request.app.state.platform.database
+        totals = await database.fetch_one(DATA_TOTALS_SQL)
+        chains = await database.fetch_all(DATA_BREAKDOWN_SQL)
+        return DataBreakdown(
+            products=totals[0], comparable_products=totals[1], in_all_three_chains=totals[2],
+            chains=[
+                ChainData(
+                    chain_id=row[0], chain=row[1], stores=row[2], stores_with_prices=row[3],
+                    products=row[4], current_prices=row[5], price_changes=row[6],
+                    price_changes_7_days=row[7], history_records=row[8],
+                    history_since=row[9], latest_file=row[10],
+                )
+                for row in chains
             ],
         )
 

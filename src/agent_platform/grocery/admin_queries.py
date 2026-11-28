@@ -90,3 +90,39 @@ JOIN grocery.etl_runs AS r ON r.run_id = s.run_id
 WHERE r.mode = %s AND r.run_id <> %s AND s.status = 'succeeded'
 ORDER BY s.chain, s.extract_type, s.finished_at DESC
 """
+
+# What the price rows are: per chain, how many stores, products, current prices
+# and recorded price changes. One pass over price_history (a few seconds on
+# millions of rows), so the Admin page asks for it once a minute, not every 5 s.
+# A closed period (valid_to set) is exactly one recorded price change.
+DATA_BREAKDOWN_SQL = """
+SELECT
+    ph.chain_id,
+    CASE ph.chain_id
+        WHEN 7290027600007 THEN 'Shufersal'
+        WHEN 7290058140886 THEN 'Rami Levy'
+        WHEN 7290696200003 THEN 'Victory'
+        ELSE ph.chain_id::text
+    END AS chain,
+    (SELECT COUNT(*) FROM grocery.stores AS s WHERE s.chain_id = ph.chain_id) AS stores,
+    COUNT(DISTINCT ph.store_id) FILTER (WHERE ph.valid_to IS NULL) AS stores_with_prices,
+    COUNT(DISTINCT ph.item_code) FILTER (WHERE ph.valid_to IS NULL) AS products,
+    COUNT(*) FILTER (WHERE ph.valid_to IS NULL) AS current_prices,
+    COUNT(*) FILTER (WHERE ph.valid_to IS NOT NULL) AS price_changes,
+    COUNT(*) FILTER (WHERE ph.valid_to >= CURRENT_DATE - 7) AS price_changes_7_days,
+    COUNT(*) AS history_records,
+    MIN(ph.valid_from) AS history_since,
+    MAX(ph.last_seen) AS latest_file
+FROM grocery.price_history AS ph
+GROUP BY ph.chain_id
+ORDER BY current_prices DESC
+"""
+
+DATA_TOTALS_SQL = """
+SELECT
+    (SELECT COUNT(*) FROM grocery.products) AS products,
+    (SELECT COUNT(*) FROM grocery.price_comparison) AS comparable_products,
+    (SELECT COUNT(*) FROM grocery.price_comparison
+     WHERE shufersal_price IS NOT NULL AND rami_levy_price IS NOT NULL
+       AND victory_price IS NOT NULL) AS in_all_three_chains
+"""
