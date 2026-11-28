@@ -4,12 +4,11 @@ Every statement is a named constant and every value is passed as a `%s`
 parameter, per docs/client-server-architecture.md. There is no free-form SQL
 tool, so the agent can only run the statements defined here.
 
-A note on `LEAST`: PostgreSQL's `LEAST` skips NULL arguments, so
-`LEAST(shufersal_price, rami_levy_price, victory_price)` is the lowest price
-among the chains that actually stock the product. The cheapest chain is derived
-from these price columns rather than from `price_comparison.cheapest_chain`,
-because that column is a display label that folds ties into strings such as
-'Shufersal & Rami Levy' and 'All three'.
+Prices are read per chain from `grocery.chain_prices` (one row per product and
+chain, every loaded chain). `price_comparison` holds one row per comparable
+product: `chain_count` and `cheapest_chain_ids` (every chain at the lowest
+price, so ties are explicit). Its `cheapest_chain` column is a display label
+and its three per-chain price columns are legacy; the tools use neither.
 """
 
 from __future__ import annotations
@@ -33,95 +32,80 @@ SELECT
     pc.item_code,
     p.item_name,
     p.manufacture_name,
-    pc.shufersal_price,
-    pc.rami_levy_price,
-    pc.victory_price,
-    LEAST(pc.shufersal_price, pc.rami_levy_price, pc.victory_price) AS best_price,
-    GREATEST(pc.shufersal_price, pc.rami_levy_price, pc.victory_price) AS worst_price
+    cp.chain_id,
+    cp.median_price
 FROM grocery.price_comparison AS pc
 LEFT JOIN grocery.products AS p
     ON p.item_code = pc.item_code
+JOIN grocery.chain_prices AS cp
+    ON cp.item_code = pc.item_code
 WHERE pc.item_code = %s
+ORDER BY cp.chain_id
 """
 
 CHEAPEST_CHAIN_SUMMARY_SQL = """
-WITH scored AS (
-    SELECT
-        shufersal_price,
-        rami_levy_price,
-        victory_price,
-        LEAST(shufersal_price, rami_levy_price, victory_price) AS best_price,
-        (shufersal_price IS NOT NULL)::int
-            + (rami_levy_price IS NOT NULL)::int
-            + (victory_price IS NOT NULL)::int AS available_chains
+WITH considered AS (
+    SELECT item_code, cheapest_chain_ids, cardinality(cheapest_chain_ids) AS winners
     FROM grocery.price_comparison
-),
-flagged AS (
-    SELECT
-        COALESCE(shufersal_price = best_price, false) AS shufersal_best,
-        COALESCE(rami_levy_price = best_price, false) AS rami_levy_best,
-        COALESCE(victory_price = best_price, false) AS victory_best
-    FROM scored
-    WHERE best_price IS NOT NULL
-      AND available_chains >= %s
-),
-counted AS (
-    SELECT
-        shufersal_best,
-        rami_levy_best,
-        victory_best,
-        shufersal_best::int + rami_levy_best::int + victory_best::int AS winners
-    FROM flagged
+    WHERE chain_count >= %s
+      AND cheapest_price IS NOT NULL
 )
 SELECT
-    COUNT(*) AS products,
-    COUNT(*) FILTER (WHERE winners = 1 AND shufersal_best) AS shufersal_outright,
-    COUNT(*) FILTER (WHERE winners = 1 AND rami_levy_best) AS rami_levy_outright,
-    COUNT(*) FILTER (WHERE winners = 1 AND victory_best) AS victory_outright,
-    COUNT(*) FILTER (WHERE shufersal_best) AS shufersal_best_or_tied,
-    COUNT(*) FILTER (WHERE rami_levy_best) AS rami_levy_best_or_tied,
-    COUNT(*) FILTER (WHERE victory_best) AS victory_best_or_tied,
-    COUNT(*) FILTER (WHERE winners > 1) AS tied_products
-FROM counted
+    (SELECT COUNT(*) FROM considered) AS products,
+    (SELECT COUNT(*) FROM considered WHERE winners > 1) AS tied_products,
+    cp.chain_id,
+    COUNT(*) AS products_priced,
+    COUNT(*) FILTER (
+        WHERE c.winners = 1 AND cp.chain_id = ANY (c.cheapest_chain_ids)
+    ) AS outright_wins,
+    COUNT(*) FILTER (WHERE cp.chain_id = ANY (c.cheapest_chain_ids)) AS best_or_tied
+FROM considered AS c
+JOIN grocery.chain_prices AS cp
+    ON cp.item_code = c.item_code
+GROUP BY cp.chain_id
+ORDER BY cp.chain_id
 """
 
 CATEGORY_PRICE_SUMMARY_SQL = """
-WITH scored AS (
+WITH scoped AS (
     SELECT
         pcl.category,
+        pc.item_code,
         pc.cheapest_price,
-        pc.shufersal_price,
-        pc.rami_levy_price,
-        pc.victory_price,
-        LEAST(pc.shufersal_price, pc.rami_levy_price, pc.victory_price) AS best_price
+        pc.cheapest_chain_ids
     FROM grocery.price_comparison AS pc
     JOIN grocery.product_classification AS pcl
         ON pcl.item_code = pc.item_code
     WHERE pcl.include_in_analysis
       AND pcl.category IS NOT NULL
+      AND pc.cheapest_price IS NOT NULL
       AND (%s::text IS NULL OR pcl.category = %s::text)
 ),
-flagged AS (
+top_categories AS (
     SELECT
         category,
-        cheapest_price,
-        COALESCE(shufersal_price = best_price, false) AS shufersal_best,
-        COALESCE(rami_levy_price = best_price, false) AS rami_levy_best,
-        COALESCE(victory_price = best_price, false) AS victory_best
-    FROM scored
-    WHERE best_price IS NOT NULL
+        COUNT(*) AS products,
+        ROUND(AVG(cheapest_price), 2) AS average_cheapest_price
+    FROM scoped
+    GROUP BY category
+    ORDER BY products DESC, category
+    LIMIT %s
+),
+winners AS (
+    SELECT category, unnest(cheapest_chain_ids) AS chain_id
+    FROM scoped
 )
 SELECT
-    category,
-    COUNT(*) AS products,
-    COUNT(*) FILTER (WHERE shufersal_best) AS shufersal_best_or_tied,
-    COUNT(*) FILTER (WHERE rami_levy_best) AS rami_levy_best_or_tied,
-    COUNT(*) FILTER (WHERE victory_best) AS victory_best_or_tied,
-    ROUND(AVG(cheapest_price), 2) AS average_cheapest_price
-FROM flagged
-GROUP BY category
-ORDER BY products DESC, category
-LIMIT %s
+    t.category,
+    t.products,
+    t.average_cheapest_price,
+    w.chain_id,
+    COUNT(w.chain_id) AS best_or_tied
+FROM top_categories AS t
+LEFT JOIN winners AS w
+    ON w.category = t.category
+GROUP BY t.category, t.products, t.average_cheapest_price, w.chain_id
+ORDER BY t.products DESC, t.category, w.chain_id
 """
 
 DATABASE_OVERVIEW_SQL = """
@@ -131,10 +115,8 @@ SELECT
     (
         SELECT COUNT(*)
         FROM grocery.price_comparison
-        WHERE shufersal_price IS NOT NULL
-          AND rami_levy_price IS NOT NULL
-          AND victory_price IS NOT NULL
-    ) AS products_in_all_three_chains,
+        WHERE chain_count >= %s
+    ) AS products_in_many_chains,
     (
         SELECT COUNT(*)
         FROM grocery.product_classification
@@ -159,10 +141,15 @@ SELECT
     p.item_name,
     p.item_name_en,
     p.manufacture_name,
-    pc.shufersal_price,
-    pc.rami_levy_price,
-    pc.victory_price,
-    LEAST(pc.shufersal_price, pc.rami_levy_price, pc.victory_price) AS best_price
+    pc.cheapest_price,
+    COALESCE(
+        (
+            SELECT json_agg(json_build_array(cp.chain_id, cp.median_price) ORDER BY cp.chain_id)
+            FROM grocery.chain_prices AS cp
+            WHERE cp.item_code = p.item_code
+        ),
+        '[]'::json
+    ) AS chain_prices
 FROM grocery.products AS p
 LEFT JOIN grocery.price_comparison AS pc
     ON pc.item_code = p.item_code

@@ -34,9 +34,9 @@ from src.agent_platform.grocery.deps import AgentDeps
 from src.agent_platform.rate_limit import RateLimiter
 from test.unit.conftest import FakeGroceryDatabase
 
-CHEAPEST_SUMMARY = "counted"
+CHEAPEST_SUMMARY = "considered"
 ANSWER = "Rami Levy wins most often."
-SUMMARY_ROW = (100, 20, 50, 10, 25, 60, 15, 20)
+SUMMARY_ROW = (100, 20, 7290058140886, 90, 50, 60)
 
 
 @pytest.fixture

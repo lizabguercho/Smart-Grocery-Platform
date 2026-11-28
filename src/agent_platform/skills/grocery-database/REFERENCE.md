@@ -6,22 +6,22 @@ per-store price history and promotions are not reachable from chat.
 
 ## grocery.price_comparison
 
-One row per comparable product: a barcode stocked by at least two chains.
+One row per comparable product: a barcode stocked by at least two of the
+eight chains.
 
 | Column | Meaning |
 |---|---|
 | `item_code` | Barcode, the product key |
-| `shufersal_price` | Median Shufersal price, NULL if not stocked |
-| `rami_levy_price` | Median Rami Levy price, NULL if not stocked |
-| `victory_price` | Median Victory price, NULL if not stocked |
-| `cheapest_price` | Lowest of the available prices |
-| `cheapest_chain` | Display label, see the warning below |
+| `chain_count` | How many chains price it (2 to 8) |
+| `cheapest_price` | Lowest median price among those chains |
+| `cheapest_chain_ids` | Every chain at the lowest price; more than one is a tie |
+| `cheapest_chain` | Display label joining their names, e.g. `Rami Levy & Osher Ad` |
 
-`cheapest_chain` is a human-readable label that folds ties into strings such
-as `Shufersal & Rami Levy` and `All three`. It has seven possible values, not
-three. The tools therefore derive the cheapest chain from the price columns
-themselves and report ties explicitly, which is why `cheapest_chain_summary`
-separates outright wins from ties.
+The per-chain prices are in `grocery.chain_prices`, one row per product and
+chain. The tools read prices from there and report ties explicitly, which is
+why `cheapest_chain_summary` separates outright wins from ties. The legacy
+`shufersal_price`, `rami_levy_price` and `victory_price` columns are kept for
+older scripts; the tools do not use them.
 
 ## grocery.products
 
@@ -55,7 +55,8 @@ Only rows with `include_in_analysis` set are used.
 ## grocery.chain_prices
 
 Median price per `item_code` and `chain_id`, the granular table behind
-`price_comparison`. No tool reads it directly; use `compare_product_prices`.
+`price_comparison`. A chain with no row does not price the product.
+`grocery.chains` maps each `chain_id` to its display name.
 
 ## grocery.stores
 

@@ -19,9 +19,9 @@ extract → parse → load
 Callers choose a **chain** (`shufersal`, `rami_levy`, `victory`,
 `yochananof`, `osher_ad`, `tiv_taam`, `keshet_teamim`, `mahsanei_hashuk`) and an
 **extract type** (`prices_full`, `stores`, or `promo_full`). PriceFull,
-Stores, and PromoFull are implemented for all eight chains. The analytical
-`price_comparison` table still has columns for the first three only (see
-[ADR 0002](adr/0002-three-chains-and-extraction.md), 2026-11-29 update).
+Stores, and PromoFull are implemented for all eight chains, and the
+analytical tables compare all of them (see
+[ADR 0002](adr/0002-three-chains-and-extraction.md), 2026-11-29 updates).
 
 High-level PriceFull flow:
 

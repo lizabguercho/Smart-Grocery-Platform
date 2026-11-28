@@ -104,8 +104,8 @@ SELECT
     cheapest_price,
     cheapest_chain
 FROM with_cheapest_chain
--- Only these three chains have columns: keep products two of them price
--- (chain_prices also holds the other loaded chains).
+-- Historical three-chain version. The current rebuild, across every chain,
+-- is sql/refresh_analytics.sql. Keeping products two of these three price:
 WHERE num_nonnulls(shufersal_price, rami_levy_price, victory_price) >= 2;
 SELECT *
 FROM grocery.price_comparison

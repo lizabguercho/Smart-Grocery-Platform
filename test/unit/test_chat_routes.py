@@ -28,9 +28,9 @@ from src.agent_platform.config import (
 from src.agent_platform.errors import ErrorCode
 from test.unit.conftest import FakeGroceryDatabase
 
-CHEAPEST_SUMMARY = "counted"
+CHEAPEST_SUMMARY = "considered"
 ANSWER = "Rami Levy wins most often."
-SUMMARY_ROW = (100, 20, 50, 10, 25, 60, 15, 20)
+SUMMARY_ROW = (100, 20, 7290058140886, 90, 50, 60)
 MODEL_NAME = "openai:gpt-5.2"
 
 

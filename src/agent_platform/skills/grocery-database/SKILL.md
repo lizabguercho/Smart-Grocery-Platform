@@ -8,8 +8,9 @@ compatibility: Requires the REMOTE_DB_* connection to the shared analytical data
 # Grocery analytical database
 
 The chat service reads the shared analytical layer of the Smart Grocery
-Platform: grocery prices from three Israeli supermarket chains, Shufersal,
-Rami Levy and Victory.
+Platform: grocery prices from eight Israeli supermarket chains: Shufersal,
+Rami Levy, Victory, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim and
+Mahsanei HaShuk.
 
 ## What you can query
 

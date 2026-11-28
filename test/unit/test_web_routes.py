@@ -15,12 +15,18 @@ from test.unit.conftest import FakeGroceryDatabase
 from test.unit.test_chat_routes import make_config
 
 OVERVIEW_ROW = (61_768, 14_816, 6_000, 0, 587)
-SUMMARY_ROW = (6_000, 1_000, 3_000, 500, 1_500, 3_400, 700, 1_500)
+# CHEAPEST_CHAIN_SUMMARY_SQL: (products, tied, chain_id, priced, outright, best_or_tied)
+SUMMARY_ROWS = [
+    (6_000, 1_500, 7290027600007, 5_800, 1_000, 1_900),
+    (6_000, 1_500, 7290058140886, 5_500, 3_000, 3_400),
+    (6_000, 1_500, 7290803800003, 2_000, 500, 900),
+]
 REFRESH_ROW = (datetime(2026, 11, 28, 5, 40, tzinfo=UTC), date(2026, 11, 28))
 PRODUCT_ROW = (
-    7290000000001, "חלב 3%", "Milk 3%", "Tnuva",
-    Decimal("6.90"), Decimal("6.50"), None, Decimal("6.50"),
+    7290000000001, "חלב 3%", "Milk 3%", "Tnuva", Decimal("6.50"),
+    [[7290027600007, 6.9], [7290058140886, 6.5], [7290103152017, 6.5]],
 )
+SINGLE_CHAIN_ROW = (7290000000002, "לחם", None, None, None, [])
 
 
 def client_for(rows: dict) -> TestClient:
@@ -38,10 +44,10 @@ def client_for(rows: dict) -> TestClient:
 @pytest.fixture
 def client():
     test_client = client_for({
-        "products_in_all_three_chains": [OVERVIEW_ROW],
-        "counted": [SUMMARY_ROW],
+        "products_in_many_chains": [OVERVIEW_ROW],
+        "considered": SUMMARY_ROWS,
         "refresh_log": [REFRESH_ROW],
-        "item_name_en ILIKE": [PRODUCT_ROW],
+        "item_name_en ILIKE": [PRODUCT_ROW, SINGLE_CHAIN_ROW],
     })
     yield test_client
     test_client.__exit__(None, None, None)
@@ -53,33 +59,60 @@ def test_overview_reports_counts_wins_and_last_refresh(client) -> None:
 
     assert body["products"] == 61_768
     assert body["stores"] == 587
-    assert body["cheapest"] == {
-        "products": 6_000, "shufersal": 1_000, "rami_levy": 3_000, "victory": 500, "tied": 1_500,
+    assert body["products_in_many_chains"] == 6_000
+    assert body["many_chains_threshold"] == 3
+    assert (body["cheapest_products"], body["cheapest_tied"]) == (6_000, 1_500)
+    assert body["cheapest"][1] == {
+        "slug": "rami_levy", "name": "Rami Levy", "products_priced": 5_500,
+        "outright": 3_000, "best_or_tied": 3_400,
     }
+    assert [chain["slug"] for chain in body["cheapest"]] == ["shufersal", "rami_levy", "yochananof"]
     assert body["latest_extraction_date"] == "2026-11-28"
-    assert client.database.params_for("counted") == (3,)
+    assert client.database.params_for("considered") == (2,)
+    assert client.database.params_for("products_in_many_chains") == (3,)
 
 
 def test_overview_without_loaded_prices_has_no_winner() -> None:
-    test_client = client_for({"products_in_all_three_chains": [(0, 0, 0, 0, 0)], "counted": [(0, 0, 0, 0, 0, 0, 0, 0)]})
+    test_client = client_for({"products_in_many_chains": [(0, 0, 0, 0, 0)], "considered": []})
     try:
         body = test_client.get("/api/overview").json()
     finally:
         test_client.__exit__(None, None, None)
         test_client.patcher.stop()
 
-    assert body["cheapest"] is None
+    assert body["cheapest"] == []
+    assert body["cheapest_products"] == 0
     assert body["refreshed_at"] is None
+
+
+def test_chains_lists_every_chain_in_display_order(client) -> None:
+    body = client.get("/api/chains").json()
+
+    assert body[0] == {"slug": "shufersal", "name": "Shufersal"}
+    assert [chain["slug"] for chain in body] == [
+        "shufersal", "rami_levy", "victory", "yochananof",
+        "osher_ad", "tiv_taam", "keshet_teamim", "mahsanei_hashuk",
+    ]
 
 
 def test_product_search_returns_prices_per_chain(client) -> None:
     body = client.get("/api/products", params={"q": " milk "}).json()
 
-    assert body == [{
-        "item_code": 7290000000001, "item_name": "חלב 3%", "item_name_en": "Milk 3%",
-        "manufacture_name": "Tnuva", "shufersal_price": 6.9, "rami_levy_price": 6.5,
-        "victory_price": None, "best_price": 6.5,
-    }]
+    assert body == [
+        {
+            "item_code": 7290000000001, "item_name": "חלב 3%", "item_name_en": "Milk 3%",
+            "manufacture_name": "Tnuva", "best_price": 6.5,
+            "prices": [
+                {"chain": "shufersal", "price": 6.9},
+                {"chain": "rami_levy", "price": 6.5},
+                {"chain": "osher_ad", "price": 6.5},
+            ],
+        },
+        {
+            "item_code": 7290000000002, "item_name": "לחם", "item_name_en": None,
+            "manufacture_name": None, "best_price": None, "prices": [],
+        },
+    ]
     assert client.database.params_for("item_name_en ILIKE") == ("%milk%", "%milk%", "milk", 30)
 
 

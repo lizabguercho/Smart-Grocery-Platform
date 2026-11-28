@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 
 PERCENT_PRECISION = 1
 PRICE_PRECISION = 2
+# "Sold by many chains" in the overviews: at least this many chains price it.
+MANY_CHAINS_THRESHOLD = 3
 
 NO_CLASSIFICATION_DATA_NOTE = (
     "grocery.product_classification is empty, so no category-level answer is "
@@ -77,12 +79,20 @@ class ProductPriceComparison:
 
 @dataclass(frozen=True)
 class ChainWinCount:
-    """How often one chain has the lowest price."""
+    """How often one chain has the lowest price.
+
+    `products_priced` is how many of the considered products this chain sells.
+    `win_rate_percent` (best or tied over products priced) is the fair figure
+    to compare chains by: a chain that sells few comparable products cannot
+    win many in absolute terms.
+    """
 
     chain: str
+    products_priced: int
     outright_wins: int
     best_or_tied: int
     outright_win_share_percent: float
+    win_rate_percent: float
 
 
 @dataclass(frozen=True)
@@ -127,7 +137,8 @@ class DatabaseOverview:
 
     products: int
     comparable_products: int
-    products_in_all_three_chains: int
+    products_in_many_chains: int
+    many_chains_threshold: int
     classified_products: int
     stores: int
     chains: list[str]

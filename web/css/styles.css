@@ -8,6 +8,8 @@
   --red: #c4332f; --red-soft: #fbe5e4; --grey-soft: #edf0ee;
   /* one colour per chain, used for the "cheapest" bars */
   --shufersal: #d6262c; --rami-levy: #1c5fae; --victory: #e08a00;
+  --yochananof: #2e8b57; --osher-ad: #7b3fa0; --tiv-taam: #b5405e; --keshet-teamim: #1a8f9c;
+  --mahsanei-hashuk: #8a6d1f;
   --radius: 10px; --shadow: 0 1px 2px rgba(23,35,28,.06), 0 1px 3px rgba(23,35,28,.08);
 }
 @media (prefers-color-scheme: dark) {
@@ -18,6 +20,8 @@
     --green: #4cc584; --green-soft: #1d3a2b; --amber: #f0b44c; --amber-soft: #3d311b;
     --red: #ff7b72; --red-soft: #46221f; --grey-soft: #242c27; --shadow: none;
     --shufersal: #ff6b6f; --rami-levy: #6aa5ff; --victory: #ffb547;
+    --yochananof: #5fd197; --osher-ad: #c08ae6; --tiv-taam: #ff8fab; --keshet-teamim: #5fd4e0;
+    --mahsanei-hashuk: #e0c060;
   }
 }
 * { box-sizing: border-box; }

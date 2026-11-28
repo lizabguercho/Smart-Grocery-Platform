@@ -23,6 +23,7 @@ from src.agent_platform.grocery.admin_queries import (
     RUN_STEPS_SQL,
     TABLE_SIZES_SQL,
 )
+from src.agent_platform.grocery.records import MANY_CHAINS_THRESHOLD
 
 DATABASE_PATH = "/api/admin/database"
 DATA_PATH = "/api/admin/data"
@@ -80,7 +81,7 @@ class ChainData(pydantic.BaseModel):
 class DataBreakdown(pydantic.BaseModel):
     products: int
     comparable_products: int
-    in_all_three_chains: int
+    in_three_or_more_chains: int
     chains: list[ChainData]
 
 
@@ -188,10 +189,10 @@ def build_admin_router() -> APIRouter:
         """What the rows are: stores, products, current prices and price changes per chain."""
 
         database = request.app.state.platform.database
-        totals = await database.fetch_one(DATA_TOTALS_SQL)
+        totals = await database.fetch_one(DATA_TOTALS_SQL, (MANY_CHAINS_THRESHOLD,))
         chains = await database.fetch_all(DATA_BREAKDOWN_SQL)
         return DataBreakdown(
-            products=totals[0], comparable_products=totals[1], in_all_three_chains=totals[2],
+            products=totals[0], comparable_products=totals[1], in_three_or_more_chains=totals[2],
             chains=[
                 ChainData(
                     chain_id=row[0], chain=row[1], stores=row[2], stores_with_prices=row[3],

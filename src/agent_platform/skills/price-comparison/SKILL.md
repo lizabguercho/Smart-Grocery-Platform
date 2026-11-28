@@ -24,9 +24,11 @@ than guessing.
 
 **3. Compare.** Call `compare_product_prices` with the chosen `item_code`.
 
-**4. Report.** Give each chain's price, name the cheapest chain, and state the
-saving in both shekels and percent. Say explicitly when a chain does not
-stock the product; a NULL price is missing data, not a price of zero.
+**4. Report.** Give the price of each chain that stocks it, name the cheapest
+chain, and state the saving in both shekels and percent. `prices` lists all
+eight chains; a None price means the chain's file has no price for it, not a
+price of zero. Mention the chains without a price briefly instead of listing
+each one.
 
 ## Handling ties
 
@@ -48,4 +50,5 @@ Do not present a median chain price as the price at a particular branch.
 
 > Tnuva 3% milk 1L (barcode 7290000000000) costs 6.90 at Rami Levy, 7.50 at
 > Shufersal and 7.90 at Victory. Rami Levy is cheapest, saving 1.00 shekel
-> against Victory, about 12.7%.
+> against Victory, about 12.7%. Keshet Teamim and Mahsanei HaShuk have no
+> price for it.
