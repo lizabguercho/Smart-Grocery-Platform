@@ -30,7 +30,7 @@ from src.etl.constants import (
     PIPELINE_DONE_MESSAGE,
     PIPELINE_FAILED_MESSAGE,
 )
-from src.etl.protocols import Extractor, Loader, Parser, T
+from src.etl.protocols import Extractor, Loader, Parser, PipelineObserver, T
 
 
 @dataclass(frozen=True)
@@ -76,6 +76,7 @@ class Pipeline(Generic[T]):
         parser: Parser[T],
         loader: Loader[T],
         files_per_batch: int = DEFAULT_FILES_PER_BATCH,
+        observer: PipelineObserver | None = None,
     ) -> None:
         if files_per_batch < 1:
             raise ValueError(INVALID_BATCH_SIZE_MESSAGE.format(value=files_per_batch))
@@ -83,6 +84,7 @@ class Pipeline(Generic[T]):
         self.parser = parser
         self.loader = loader
         self.files_per_batch = files_per_batch
+        self.observer = observer or PipelineObserver()
 
     def run(self) -> PipelineResult:
         """Extract, then parse and load batch by batch.
@@ -100,6 +102,7 @@ class Pipeline(Generic[T]):
             files[start : start + self.files_per_batch]
             for start in range(0, len(files), self.files_per_batch)
         ]
+        self.observer.extracted(files, len(batches))
         loaded = 0
         failed: list[FailedBatch] = []
         for index, batch in enumerate(batches, start=1):
@@ -113,8 +116,9 @@ class Pipeline(Generic[T]):
                 ),
                 flush=True,
             )
+            self.observer.batch_started(index, batch)
             try:
-                loaded += self._parse_and_load(batch)
+                rows = self._parse_and_load(batch)
             except Exception as error:  # noqa: BLE001 - any batch failure is reported, then the rest load
                 print(
                     BATCH_FAILED_MESSAGE.format(
@@ -126,6 +130,10 @@ class Pipeline(Generic[T]):
                     flush=True,
                 )
                 failed.append(FailedBatch(index=index, files=tuple(batch), error=error))
+                self.observer.batch_failed(index, error)
+                continue
+            loaded += rows
+            self.observer.batch_succeeded(index, rows)
 
         result = PipelineResult(
             files=len(files), records=loaded, batches=len(batches), failed=tuple(failed)

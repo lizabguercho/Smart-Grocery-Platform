@@ -8,6 +8,9 @@ and Victory, then sql/refresh_analytics.sql. A chain that fails is logged and
 skipped, so one unreachable site does not leave the others stale; the exit code
 is non-zero if anything failed.
 
+Every run, step and batch is recorded in grocery.etl_runs / etl_steps /
+etl_batches (src/database_loader/progress.py), which the Admin page shows live.
+
 On the home server: `docker compose run --rm etl` (see deploy/home-server).
 """
 
@@ -19,8 +22,12 @@ import sys
 
 from src.database_loader.connection import get_connection
 from src.database_loader.migrate import SQL_DIRECTORY
-from src.etl.cli import main as run_etl
+from src.database_loader.progress import RefreshRecorder
+from src.etl.constants import DEFAULT_FILES_PER_BATCH
 from src.etl.enums import Chain, ExtractType
+from src.etl.factory import PipelineFactory
+from src.etl.options import PipelineOptions
+from src.etl.protocols import PipelineObserver
 
 LOGGER = logging.getLogger(__name__)
 
@@ -32,6 +39,14 @@ STEP_FAILED_LOG = "%s / %s failed; continuing with the next step"
 ANALYTICS_LOG = "Rebuilding chain_prices and price_comparison"
 SUMMARY_LOG = "Refresh finished with %d failed step(s): %s"
 
+ANALYTICS_STEP = ("all", "analytics")  # recorded as the run's last step
+
+
+class RefreshMode:
+    FULL = "full"
+    SAMPLE = "sample"
+    ANALYTICS_ONLY = "analytics-only"
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -39,6 +54,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--sample",
         action="store_true",
         help="Load only the ETL's default few files per chain (a quick test).",
+    )
+    parser.add_argument(
+        "--files-per-batch",
+        type=int,
+        default=DEFAULT_FILES_PER_BATCH,
+        help="Files parsed and loaded together (memory vs. number of batches).",
     )
     parser.add_argument(
         "--analytics-only",
@@ -57,23 +78,54 @@ def refresh_analytics() -> None:
         connection.execute((SQL_DIRECTORY / REFRESH_SQL_FILE).read_text(encoding="utf-8"))
 
 
+def run_step(
+    chain: Chain,
+    extract: ExtractType,
+    sample: bool,
+    observer: PipelineObserver,
+    files_per_batch: int = DEFAULT_FILES_PER_BATCH,
+) -> None:
+    """Run one chain + dataset through the batched pipeline."""
+
+    limits = {} if sample else {"max_files": None, "max_pages": None}
+    options = PipelineOptions(files_per_batch=files_per_batch, **limits)
+    PipelineFactory.create(chain, extract, options, observer=observer).run()
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = build_parser().parse_args(argv)
+    steps = [] if args.analytics_only else [
+        (chain, extract) for chain in Chain for extract in EXTRACT_ORDER
+    ]
+    mode = (
+        RefreshMode.ANALYTICS_ONLY if args.analytics_only
+        else RefreshMode.SAMPLE if args.sample
+        else RefreshMode.FULL
+    )
     failed: list[str] = []
-    if not args.analytics_only:
-        for chain in Chain:
-            for extract in EXTRACT_ORDER:
-                LOGGER.info(STEP_LOG, chain.value, extract.value)
-                etl_args = ["--chain", chain.value, "--extract", extract.value]
-                if not args.sample:
-                    etl_args.append("--full")
-                try:
-                    run_etl(etl_args)
-                except Exception:  # one chain's failure must not stop the others
-                    LOGGER.exception(STEP_FAILED_LOG, chain.value, extract.value)
-                    failed.append(f"{chain.value}/{extract.value}")
-    refresh_analytics()
+    with RefreshRecorder() as recorder:
+        recorder.start_run(mode, steps_total=len(steps) + 1)
+        for position, (chain, extract) in enumerate(steps, start=1):
+            LOGGER.info(STEP_LOG, chain.value, extract.value)
+            step = recorder.start_step(position, chain.value, extract.value)
+            try:
+                run_step(chain, extract, args.sample, step, args.files_per_batch)
+            except Exception as error:  # one chain's failure must not stop the others
+                LOGGER.exception(STEP_FAILED_LOG, chain.value, extract.value)
+                failed.append(f"{chain.value}/{extract.value}")
+                step.finish(error)
+            else:
+                step.finish()
+        analytics = recorder.start_step(len(steps) + 1, *ANALYTICS_STEP)
+        try:
+            refresh_analytics()
+        except Exception as error:
+            analytics.finish(error)
+            recorder.finish_run(failed + ["analytics"])
+            raise
+        analytics.finish()
+        recorder.finish_run(failed)
     if failed:
         LOGGER.error(SUMMARY_LOG, len(failed), ", ".join(failed))
         return 1

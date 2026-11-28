@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from src.database_loader import migrate, refresh
-from src.etl.enums import Chain
+from src.etl.enums import Chain, ExtractType
 
 
 def test_every_schema_file_exists_and_is_idempotent() -> None:
@@ -27,7 +29,7 @@ def test_apply_schema_runs_the_files_in_order() -> None:
     executed = [call.args[0] for call in connection.execute.call_args_list]
     assert len(executed) == len(migrate.SCHEMA_FILES)
     assert "CREATE SCHEMA IF NOT EXISTS grocery" in executed[0]
-    assert "price_comparison" in executed[-1]
+    assert "etl_runs" in executed[-1]
 
 
 def test_reader_role_gets_only_select_and_a_read_only_default() -> None:
@@ -44,41 +46,64 @@ def test_reader_role_gets_only_select_and_a_read_only_default() -> None:
     assert "INSERT" not in statements and "ALL PRIVILEGES" not in statements
 
 
-def test_refresh_loads_stores_then_prices_for_every_chain_then_analytics() -> None:
+@pytest.fixture
+def recorder():
+    """No database: a recorder whose writes go nowhere."""
+
+    fake = MagicMock()
+    fake.__enter__.return_value = fake
+    with patch.object(refresh, "RefreshRecorder", return_value=fake):
+        yield fake
+
+
+def test_refresh_loads_stores_then_prices_for_every_chain_then_analytics(recorder) -> None:
     with (
-        patch.object(refresh, "run_etl") as run_etl,
+        patch.object(refresh, "run_step") as run_step,
         patch.object(refresh, "refresh_analytics") as analytics,
     ):
         code = refresh.main([])
 
-    calls = [call.args[0] for call in run_etl.call_args_list]
+    calls = [(call.args[0], call.args[1], call.args[2]) for call in run_step.call_args_list]
     assert code == 0
     assert len(calls) == 2 * len(Chain)
-    assert calls[0] == ["--chain", "shufersal", "--extract", "stores", "--full"]
-    assert calls[1] == ["--chain", "shufersal", "--extract", "prices_full", "--full"]
+    assert calls[0] == (Chain.SHUFERSAL, ExtractType.STORES, False)
+    assert calls[1] == (Chain.SHUFERSAL, ExtractType.PRICES_FULL, False)
     analytics.assert_called_once()
+    recorder.start_run.assert_called_once_with("full", steps_total=2 * len(Chain) + 1)
+    recorder.finish_run.assert_called_once_with([])
 
 
-def test_refresh_keeps_going_when_one_chain_fails() -> None:
-    def fail_on_victory(args):
-        if "victory" in args:
+def test_refresh_keeps_going_when_one_chain_fails(recorder) -> None:
+    def fail_on_victory(chain, *_):
+        if chain is Chain.VICTORY:
             raise ConnectionError("site down")
 
     with (
-        patch.object(refresh, "run_etl", side_effect=fail_on_victory),
+        patch.object(refresh, "run_step", side_effect=fail_on_victory),
         patch.object(refresh, "refresh_analytics") as analytics,
     ):
         code = refresh.main(["--sample"])
 
     assert code == 1
     analytics.assert_called_once()
+    recorder.start_run.assert_called_once_with("sample", steps_total=2 * len(Chain) + 1)
+    recorder.finish_run.assert_called_once_with(["victory/stores", "victory/prices_full"])
 
 
-def test_analytics_only_skips_downloads() -> None:
+def test_analytics_only_skips_downloads(recorder) -> None:
     with (
-        patch.object(refresh, "run_etl") as run_etl,
+        patch.object(refresh, "run_step") as run_step,
         patch.object(refresh, "refresh_analytics"),
     ):
         refresh.main(["--analytics-only"])
 
-    run_etl.assert_not_called()
+    run_step.assert_not_called()
+    recorder.start_run.assert_called_once_with("analytics-only", steps_total=1)
+
+
+def test_full_refresh_lifts_the_file_limits() -> None:
+    with patch.object(refresh, "PipelineFactory") as factory:
+        refresh.run_step(Chain.RAMI_LEVY, ExtractType.PRICES_FULL, False, MagicMock())
+
+    options = factory.create.call_args.args[2]
+    assert options.max_files is None and options.max_pages is None
