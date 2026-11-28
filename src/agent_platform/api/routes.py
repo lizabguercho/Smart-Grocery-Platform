@@ -7,6 +7,7 @@ two cannot diverge in behavior.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncIterator
 
 import pydantic
@@ -22,7 +23,6 @@ from src.agent_platform.chat_service.streaming import StreamEvent
 LOGGER = logging.getLogger(__name__)
 
 DOCS_PATH = "/docs"
-ROOT_PATH = "/"
 UI_PATH = "/ui"
 FAVICON_PATH = "/favicon.ico"
 HEALTH_PATH = "/health"
@@ -32,6 +32,7 @@ CHAT_STREAM_PATH = "/chat/stream"
 CONVERSATION_CONTEXT_PATH = "/conversations/{conversation_id}/context"
 
 HEALTHY_STATUS = "ok"
+COMMIT_ENV = "GROCERY_COMMIT"  # set in the image by CI (see Dockerfile)
 CLIENT_DISCONNECTED_LOG = "Client disconnected from stream for conversation %s"
 
 
@@ -41,6 +42,7 @@ class HealthResponse(pydantic.BaseModel):
     status: str
     model: str
     skills: list[str]
+    commit: str = ""
 
 
 class SkillSummary(pydantic.BaseModel):
@@ -69,10 +71,9 @@ def build_router() -> APIRouter:
 
     router = APIRouter()
 
-    @router.get(ROOT_PATH, response_class=HTMLResponse, include_in_schema=False)
     @router.get(UI_PATH, response_class=HTMLResponse, include_in_schema=False)
     async def chat_ui() -> HTMLResponse:
-        """Serve the interactive single-page chat UI."""
+        """Serve the analyst chat UI (the web app itself is served at `/`)."""
 
         return HTMLResponse(content=CHAT_UI_HTML)
 
@@ -91,6 +92,7 @@ def build_router() -> APIRouter:
             status=HEALTHY_STATUS,
             model=state.config.agent.model,
             skills=sorted(state.service.skills_toolset.skills),
+            commit=os.getenv(COMMIT_ENV, ""),
         )
 
     @router.get(SKILLS_PATH, response_model=list[SkillSummary])

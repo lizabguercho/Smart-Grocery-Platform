@@ -1,0 +1,19 @@
+{
+  "name": "Smart Grocery",
+  "short_name": "Grocery",
+  "description": "Compare grocery prices across Shufersal, Rami Levy and Victory.",
+  "start_url": "/#/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1f7a4d",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Compare prices", "url": "/#/compare" },
+    { "name": "Assistant", "url": "/#/chat" }
+  ]
+}

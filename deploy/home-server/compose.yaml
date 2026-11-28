@@ -1,0 +1,97 @@
+# Home server deployment: runs the image published by CI (no build, no source code needed).
+# Lives next to Ezri on the same Docker, as its own project ("grocery"): its own containers, network and volumes.
+# Start: docker compose up -d     Update: update.ps1 (scheduled)     Load prices: docker compose run --rm etl
+name: grocery
+
+x-image: &image ghcr.io/lizabguercho/smart-grocery-platform:${IMAGE_TAG:-latest}
+
+# The owner account (writes: schema, ETL). The chat service uses the read-only role instead.
+x-owner-db: &owner-db
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: grocery
+  DB_USER: grocery
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # PostgreSQL. Never published on the PC: only the containers below reach it, on the project's own network.
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: grocery
+      POSTGRES_USER: grocery
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      # A Docker volume, not a Windows folder: PostgreSQL needs Linux file semantics
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grocery -d grocery"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: ${DB_MEMORY_LIMIT:-1g}
+    shm_size: 256m
+    restart: unless-stopped
+    logging: *logging
+
+  # Brings the schema up to date (every file is idempotent), then exits. Runs at each `up`, so a new image
+  # brings its schema changes with it.
+  migrate:
+    image: *image
+    command: ["python", "-m", "src.database_loader.migrate"]
+    environment:
+      <<: *owner-db
+      GROCERY_READER_USER: grocery_reader
+      GROCERY_READER_PASSWORD: ${GROCERY_READER_PASSWORD:?Set GROCERY_READER_PASSWORD in .env}
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+    logging: *logging
+
+  # Chat service + web app. Only reachable from this PC; `tailscale serve` publishes it to your devices.
+  app:
+    image: *image
+    ports:
+      - "127.0.0.1:${PORT:-8200}:8000"
+    env_file:
+      - .env
+    environment:
+      REMOTE_DB_HOST: db
+      REMOTE_DB_PORT: "5432"
+      REMOTE_DB_NAME: grocery
+      REMOTE_DB_USER: grocery_reader
+      REMOTE_DB_PASSWORD: ${GROCERY_READER_PASSWORD}
+      AGENT_SERVER_HOST: 0.0.0.0
+      AGENT_SERVER_PORT: "8000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    mem_limit: ${APP_MEMORY_LIMIT:-768m}
+    restart: unless-stopped
+    logging: *logging
+
+  # Download the chains' files and load them. Not started by `up`: run it by hand or from the scheduled task
+  #   docker compose run --rm etl              (everything, ~1 h)
+  #   docker compose run --rm etl --sample     (a few files per chain, minutes)
+  etl:
+    image: *image
+    profiles: ["tools"]
+    entrypoint: ["python", "-m", "src.database_loader.refresh"]
+    command: []
+    environment:
+      <<: *owner-db
+    volumes:
+      - raw:/app/data/raw
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    mem_limit: ${ETL_MEMORY_LIMIT:-2g}
+    logging: *logging
+
+volumes:
+  pgdata:
+  raw:

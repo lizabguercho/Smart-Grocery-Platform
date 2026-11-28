@@ -150,3 +150,32 @@ WHERE include_in_analysis
   AND category IS NOT NULL
 ORDER BY category
 """
+
+# --- Web app (read-only, same rules as the tools) -------------------------
+
+SEARCH_PRODUCTS_WITH_PRICES_SQL = """
+SELECT
+    p.item_code,
+    p.item_name,
+    p.item_name_en,
+    p.manufacture_name,
+    pc.shufersal_price,
+    pc.rami_levy_price,
+    pc.victory_price,
+    LEAST(pc.shufersal_price, pc.rami_levy_price, pc.victory_price) AS best_price
+FROM grocery.products AS p
+LEFT JOIN grocery.price_comparison AS pc
+    ON pc.item_code = p.item_code
+WHERE p.item_name ILIKE %s
+   OR p.item_name_en ILIKE %s
+   OR p.item_code::text = %s
+ORDER BY (pc.item_code IS NOT NULL) DESC, length(p.item_name), p.item_name
+LIMIT %s
+"""
+
+LAST_REFRESH_SQL = """
+SELECT refreshed_at, latest_extraction_date
+FROM grocery.refresh_log
+ORDER BY refreshed_at DESC
+LIMIT 1
+"""
