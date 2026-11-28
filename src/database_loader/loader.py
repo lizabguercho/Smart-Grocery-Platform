@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
 from src.data_extraction.models import PriceFullProduct, Promotion, Store
 from src.database_loader.connection import get_connection
 
@@ -135,79 +139,132 @@ def load_products() -> None:
         print(f"Products table now contains {row_count} products.")
 
 
-def load_product_prices() -> None:
-    with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-                INSERT INTO grocery.product_prices (
-                    item_code,
-                    store_id,
-                    item_price,
-                    unit_of_measure_price,
-                    price_update_time,
-                    last_sale_date_time,
-                    item_status,
-                    allow_discount,
-                    chain_id,
-                    sub_chain_id,
-                    source_file,
-                    extraction_date
-                )
-                SELECT DISTINCT ON (
-                    chain_id,
-                    store_id,
-                    item_code,
-                    extraction_date
-                )
-                    item_code,
-                    store_id,
-                    item_price,
-                    unit_of_measure_price,
-                    price_update_time,
-                    last_sale_date_time,
-                    item_status,
-                    allow_discount,
-                    chain_id,
-                    sub_chain_id,
-                    source_file,
-                    extraction_date
-                FROM grocery.products_staging
-                WHERE item_code IS NOT NULL
-                  AND store_id IS NOT NULL
-                  AND chain_id IS NOT NULL
-                  AND extraction_date IS NOT NULL
-                ORDER BY
-                    chain_id,
-                    store_id,
-                    item_code,
-                    extraction_date,
-                    source_file DESC
-                ON CONFLICT (
-                    chain_id,
-                    store_id,
-                    item_code,
-                    extraction_date
-                )
-                DO UPDATE SET
-                    item_price = EXCLUDED.item_price,
-                    unit_of_measure_price = EXCLUDED.unit_of_measure_price,
-                    price_update_time = EXCLUDED.price_update_time,
-                    last_sale_date_time = EXCLUDED.last_sale_date_time,
-                    item_status = EXCLUDED.item_status,
-                    allow_discount = EXCLUDED.allow_discount,
-                    sub_chain_id = EXCLUDED.sub_chain_id,
-                    source_file = EXCLUDED.source_file;
-                """
-        )
+# Price history: a new row in grocery.price_history only when a price changes.
+# Each batch's staged prices are applied one file date at a time, oldest first.
+STAGED_PRICE_DATES_SQL = """
+SELECT DISTINCT extraction_date
+FROM grocery.products_staging
+WHERE item_code IS NOT NULL AND store_id IS NOT NULL AND chain_id IS NOT NULL
+  AND extraction_date IS NOT NULL
+ORDER BY extraction_date
+"""
+# One price per product and store for that date (the newest file wins).
+INCOMING_PRICES_SQL = """
+CREATE TEMP TABLE incoming_prices ON COMMIT DROP AS
+SELECT DISTINCT ON (chain_id, store_id, item_code)
+    chain_id, store_id, item_code, extraction_date AS seen_on,
+    item_price, unit_of_measure_price, price_update_time, last_sale_date_time,
+    item_status, allow_discount, sub_chain_id, source_file
+FROM grocery.products_staging
+WHERE extraction_date = %s
+  AND item_code IS NOT NULL AND store_id IS NOT NULL AND chain_id IS NOT NULL
+ORDER BY chain_id, store_id, item_code, source_file DESC
+"""
+DROP_INCOMING_PRICES_SQL = "DROP TABLE IF EXISTS incoming_prices"
+_CURRENT_ROW = """
+    h.chain_id = i.chain_id AND h.store_id = i.store_id AND h.item_code = i.item_code
+    AND h.valid_to IS NULL"""
+_SAME_PRICE = """
+    h.item_price IS NOT DISTINCT FROM i.item_price
+    AND h.unit_of_measure_price IS NOT DISTINCT FROM i.unit_of_measure_price"""
+_LATEST_ATTRIBUTES = """
+    price_update_time = i.price_update_time,
+    last_sale_date_time = i.last_sale_date_time,
+    item_status = i.item_status,
+    allow_discount = i.allow_discount,
+    sub_chain_id = i.sub_chain_id,
+    source_file = i.source_file"""
+# Same price as the current period: it lasts longer.
+UNCHANGED_PRICES_SQL = f"""
+UPDATE grocery.price_history AS h
+SET last_seen = i.seen_on,{_LATEST_ATTRIBUTES}
+FROM incoming_prices AS i
+WHERE {_CURRENT_ROW} AND {_SAME_PRICE}
+  AND h.last_seen <= i.seen_on
+"""
+# A different price on the day the current period started (a reload of that day): corrected.
+CORRECTED_PRICES_SQL = f"""
+UPDATE grocery.price_history AS h
+SET item_price = i.item_price,
+    unit_of_measure_price = i.unit_of_measure_price,
+    last_seen = i.seen_on,{_LATEST_ATTRIBUTES}
+FROM incoming_prices AS i
+WHERE {_CURRENT_ROW} AND NOT ({_SAME_PRICE})
+  AND h.valid_from = i.seen_on AND h.last_seen = i.seen_on
+"""
+# A different price on a later day: the current period ends; OPENED_PRICES_SQL starts the next.
+# (A file older than the current period's last day is out of order and changes nothing.)
+CLOSED_PRICES_SQL = f"""
+UPDATE grocery.price_history AS h
+SET valid_to = i.seen_on
+FROM incoming_prices AS i
+WHERE {_CURRENT_ROW} AND NOT ({_SAME_PRICE})
+  AND h.valid_from < i.seen_on AND h.last_seen <= i.seen_on
+"""
+# New period for every product and store without a current price (new, or just closed).
+OPENED_PRICES_SQL = """
+INSERT INTO grocery.price_history (
+    chain_id, store_id, item_code, valid_from, valid_to, last_seen,
+    item_price, unit_of_measure_price, price_update_time, last_sale_date_time,
+    item_status, allow_discount, sub_chain_id, source_file
+)
+SELECT
+    i.chain_id, i.store_id, i.item_code, i.seen_on, NULL, i.seen_on,
+    i.item_price, i.unit_of_measure_price, i.price_update_time, i.last_sale_date_time,
+    i.item_status, i.allow_discount, i.sub_chain_id, i.source_file
+FROM incoming_prices AS i
+WHERE NOT EXISTS (
+    SELECT 1 FROM grocery.price_history AS h
+    WHERE h.chain_id = i.chain_id AND h.store_id = i.store_id
+      AND h.item_code = i.item_code AND h.valid_to IS NULL
+)
+ON CONFLICT (chain_id, store_id, item_code, valid_from) DO NOTHING
+"""
 
-        cur.execute(
-            """
-                SELECT COUNT(*)
-                FROM grocery.product_prices;
-                """
-        )
-        row_count = cur.fetchone()[0]
-        print(f"Product prices table now contains {row_count} rows.")
+
+@dataclass
+class PriceChanges:
+    """What one load did to the price history."""
+
+    unchanged: int = 0
+    changed: int = 0
+    corrected: int = 0
+    new: int = 0
+
+    def add(self, other: PriceChanges) -> None:
+        self.unchanged += other.unchanged
+        self.changed += other.changed
+        self.corrected += other.corrected
+        self.new += other.new
+
+
+def load_product_prices() -> PriceChanges:
+    """Apply the staged prices to grocery.price_history, recording only changes."""
+
+    total = PriceChanges()
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(STAGED_PRICE_DATES_SQL)
+        for (seen_on,) in cur.fetchall():
+            cur.execute(DROP_INCOMING_PRICES_SQL)
+            cur.execute(INCOMING_PRICES_SQL, (seen_on,))
+            cur.execute(UNCHANGED_PRICES_SQL)
+            unchanged = cur.rowcount
+            cur.execute(CORRECTED_PRICES_SQL)
+            corrected = cur.rowcount
+            cur.execute(CLOSED_PRICES_SQL)
+            closed = cur.rowcount
+            cur.execute(OPENED_PRICES_SQL)
+            opened = cur.rowcount
+            total.add(PriceChanges(
+                unchanged=unchanged, changed=closed, corrected=corrected,
+                new=max(opened - closed, 0),
+            ))
+            cur.execute(DROP_INCOMING_PRICES_SQL)
+    print(
+        f"Prices: {total.changed} changed, {total.new} new in a store, "
+        f"{total.corrected} corrected, {total.unchanged} unchanged."
+    )
+    return total
 
 
 def load_stores(stores: list[Store]) -> None:

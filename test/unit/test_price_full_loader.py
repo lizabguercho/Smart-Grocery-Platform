@@ -35,10 +35,6 @@ def test_price_full_loader_runs_staging_validate_upsert_and_clear(
             side_effect=track("load_product_prices"),
         ),
         patch(
-            "src.database_loader.price_full_loader.validate_product_prices",
-            side_effect=track("validate_product_prices"),
-        ),
-        patch(
             "src.database_loader.price_full_loader.clear_staging",
             side_effect=track("clear_staging"),
         ),
@@ -51,6 +47,5 @@ def test_price_full_loader_runs_staging_validate_upsert_and_clear(
         "validate_staging",
         "load_products",
         "load_product_prices",
-        "validate_product_prices",
         "clear_staging",
     ]

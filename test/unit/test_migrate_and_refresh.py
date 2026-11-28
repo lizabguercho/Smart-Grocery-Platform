@@ -29,7 +29,9 @@ def test_apply_schema_runs_the_files_in_order() -> None:
     executed = [call.args[0] for call in connection.execute.call_args_list]
     assert len(executed) == len(migrate.SCHEMA_FILES)
     assert "CREATE SCHEMA IF NOT EXISTS grocery" in executed[0]
-    assert "etl_runs" in executed[-1]
+    # The views already read price_history when the old product_prices table is converted.
+    assert executed.index(next(sql for sql in executed if "latest_product_prices" in sql)) < len(executed) - 1
+    assert "DROP TABLE grocery.product_prices" in executed[-1]
 
 
 def test_reader_role_gets_only_select_and_a_read_only_default() -> None:

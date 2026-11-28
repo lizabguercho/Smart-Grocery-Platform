@@ -89,7 +89,8 @@ Restoring a backup: see the top of `backup.ps1`.
 `https://<pc-name>.<tailnet>.ts.net:8444/#/admin` (the **Admin** tab):
 - **Data refresh, live**: which step and batch it is on (e.g. *Step 2 of 7: shufersal / prices full, batch 12
   of 42*), % done, time left (from this step's speed and how long the next steps took last time), and two
-  curves: rows processed by this run, and rows in `product_prices` after each batch. It refreshes every 5 s
+  curves: rows processed by this run, and records in the price history after each batch (it only grows
+  when a price changes or a product appears in a store). It refreshes every 5 s
   while a refresh runs.
 - **Steps and batch log**: files, batches, rows and time per step; every batch with its rows, the files it
   covered and, if it failed, the error. The other batches still load when one fails.

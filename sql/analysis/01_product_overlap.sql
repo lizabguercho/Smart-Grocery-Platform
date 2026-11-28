@@ -12,7 +12,7 @@
 SELECT
     chain_id,
     COUNT(DISTINCT item_code) AS number_of_products
-FROM grocery.product_prices
+FROM grocery.price_history
 GROUP BY chain_id
 ORDER BY number_of_products DESC;
 
@@ -20,7 +20,7 @@ ORDER BY number_of_products DESC;
 SELECT COUNT(*) AS shared_products
 FROM (
     SELECT item_code
-    FROM grocery.product_prices
+    FROM grocery.price_history
     GROUP BY item_code
     HAVING COUNT(DISTINCT chain_id) > 1
 ) AS shared_products;
@@ -34,7 +34,7 @@ FROM (
     SELECT
         item_code,
         COUNT(DISTINCT chain_id) AS number_of_chains
-    FROM grocery.product_prices
+    FROM grocery.price_history
     GROUP BY item_code
 ) AS product_chain_counts
 GROUP BY number_of_chains

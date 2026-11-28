@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Prices: `grocery.price_history` keeps one row per price period (a new row only
+  when a price changes, `valid_from`/`valid_to`/`last_seen`) instead of a full
+  copy of every price every day in `grocery.product_prices`; the existing rows
+  are converted at the next start (`sql/12_price_history.sql`)
 - Measurement extraction: rewrote the zero-shot Qwen prompt (measurement-qwen
   0.2.0, no examples), re-scored the cascade, documented the approach review
   and prompt/dev-set rules (`research/normalization/research_log.md`,

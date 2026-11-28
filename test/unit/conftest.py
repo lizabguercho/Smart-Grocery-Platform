@@ -82,6 +82,8 @@ class StubRunContext:
 class FakeCursor:
     def __init__(self, fetchone_value: object = (0,)) -> None:
         self.fetchone_value = fetchone_value
+        self.fetchall_value: list[tuple] = []
+        self.rowcount = 0
         self.executed: list[tuple[str, object]] = []
 
     def execute(self, sql: str, params: object = None) -> None:
@@ -92,6 +94,9 @@ class FakeCursor:
 
     def fetchone(self) -> object:
         return self.fetchone_value
+
+    def fetchall(self) -> list[tuple]:
+        return self.fetchall_value
 
     def __enter__(self) -> Self:
         return self

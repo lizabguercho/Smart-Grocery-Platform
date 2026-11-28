@@ -119,7 +119,7 @@ function runView(h, run) {
     run.error ? h("p", { class: "small", style: "color:var(--red)" }, `Failed steps: ${run.error}`) : null,
     h("div", { class: "grid cols-2", style: "margin-top:18px" },
       h("div", {}, h("h2", {}, "Rows processed this run"), curve(h, processedPoints(run.batches), "rows processed", "processed")),
-      h("div", {}, h("h2", {}, "Rows in product_prices"), curve(h, tablePoints(run.batches), "price rows in the table", "table"))),
+      h("div", {}, h("h2", {}, "Price history records"), curve(h, tablePoints(run.batches), "price records", "table"))),
     h("h2", { style: "margin-top:18px" }, "Steps"),
     stepsTable(h, run.steps),
     batchLog(h, run.batches));
@@ -145,7 +145,7 @@ function batchLog(h, batches) {
   return h("details", { style: "margin-top:14px" }, h("summary", { class: "muted", style: "cursor:pointer" }, `Batch log (${batches.length} batches, newest first)`),
     h("div", { class: "table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", {}, "Time"), h("th", {}, "Step"), h("th", { class: "num" }, "Batch"), h("th", {}, "Status"),
-        h("th", { class: "num" }, "Rows"), h("th", { class: "num" }, "Prices total"), h("th", { class: "hide-phone" }, "Files"))),
+        h("th", { class: "num" }, "Rows"), h("th", { class: "num" }, "Price records"), h("th", { class: "hide-phone" }, "Files"))),
       h("tbody", {}, ...recent.map((b) => h("tr", {},
         h("td", {}, time(b.finished_at || b.started_at)),
         h("td", {}, label(b)),
@@ -157,7 +157,7 @@ function batchLog(h, batches) {
 }
 
 // ---------------------------------------------------------------- live curve
-// One series (rows in product_prices after each batch): line + light area, recessive grid,
+// One series (price history records after each batch): line + light area, recessive grid,
 // crosshair + tooltip on hover. The batch log above is its table view.
 // Cumulative rows parsed and loaded by this run, after each batch: always rises while work happens.
 function processedPoints(batches) {
@@ -165,7 +165,8 @@ function processedPoints(batches) {
   return batches.filter((b) => b.finished_at && b.status === "succeeded")
     .map((b) => ({ t: new Date(b.finished_at).getTime(), v: (total += b.rows_parsed || 0), b }));
 }
-// Size of product_prices after each batch: rises only when rows are new (a new day, a new store).
+// Size of the price history after each batch: rises only when a price changes or a product
+// appears in a store; a day with no price change stays flat.
 function tablePoints(batches) {
   return batches.filter((b) => b.finished_at && b.prices_total != null)
     .map((b) => ({ t: new Date(b.finished_at).getTime(), v: b.prices_total, b }));

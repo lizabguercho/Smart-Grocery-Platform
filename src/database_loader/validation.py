@@ -22,26 +22,3 @@ def validate_staging() -> None:
             )
 
         print("Staging validation passed.")
-
-
-def validate_product_prices() -> None:
-    with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-                SELECT COUNT(*)
-                FROM grocery.product_prices pp
-                LEFT JOIN grocery.products p
-                    ON pp.item_code = p.item_code
-                WHERE p.item_code IS NULL;
-                """
-        )
-
-        orphan_prices = cur.fetchone()[0]
-
-        if orphan_prices > 0:
-            raise ValueError(
-                f"Final validation failed: {orphan_prices} prices "
-                "have no matching product."
-            )
-
-        print("Product prices validation passed.")

@@ -64,7 +64,7 @@ FROM with_cheapest;
 
 INSERT INTO grocery.refresh_log (latest_extraction_date, comparable_products)
 SELECT
-    (SELECT MAX(extraction_date) FROM grocery.product_prices),
+    (SELECT MAX(last_seen) FROM grocery.price_history),
     (SELECT COUNT(*) FROM grocery.price_comparison);
 
 COMMIT;
