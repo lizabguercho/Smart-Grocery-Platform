@@ -31,3 +31,6 @@ sql/remote/remote_schema.sql
 *.hyper
 ~$*.pptx
 /Final_version_Smart_Grocery.png
+
+# Data files exported or copied on the home server (product lists, category labels)
+deploy/home-server/*.csv
