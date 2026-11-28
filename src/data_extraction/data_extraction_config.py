@@ -73,6 +73,17 @@ RAMI_LEVY_PORTAL_TIMEOUT_SECONDS = 60
 RAMI_LEVY_PORTAL_LIST_PAGE_SIZE = 100_000  # the listing is paged; one page holds every file
 RAMI_LEVY_PORTAL_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 
+# Open Food Facts / Open Beauty Facts: open product databases (ODbL), matched by barcode.
+# Their official exports are single files meant for download, one request each.
+OPEN_FOOD_FACTS_RAW_DATA_DIR = Path("data/raw/open_food_facts")
+OPEN_FOOD_FACTS_EXPORT_URLS = {
+    "openfoodfacts": "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz",
+    "openbeautyfacts": "https://static.openbeautyfacts.org/data/en.openbeautyfacts.org.products.csv.gz",
+}
+OPEN_FOOD_FACTS_USER_AGENT = "smart-grocery-platform/0.1 (personal price-comparison project)"
+OPEN_FOOD_FACTS_TIMEOUT_SECONDS = 120
+OPEN_FOOD_FACTS_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
+
 # Victory identification / HTTP API source (laibcatalog)
 VICTORY_PRICE_FULL_RAW_DATA_DIR = PRICE_FULL_RAW_DATA_DIR / Chain.VICTORY.value
 VICTORY_STORES_RAW_DATA_DIR = STORES_RAW_BASE_DIR / Chain.VICTORY.value

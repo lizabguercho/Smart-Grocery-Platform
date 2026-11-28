@@ -108,7 +108,7 @@ tr.link-row:hover td { background: var(--surface-2); }
 details > summary { margin-bottom: 8px; }
 
 /* assistant (Ezri's chat bubbles) */
-.chat-main { display: flex; flex-direction: column; padding: 0; overflow: hidden; height: calc(100vh - 150px); min-height: 420px; }
+.chat-main { display: flex; flex-direction: column; padding: 0; overflow: hidden; height: calc(100vh - 205px); min-height: 420px; }  /* screen minus top bar, page padding and footer */
 .chat-thread { flex: 1; overflow: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
 .chat-input { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--border); align-items: flex-end; }
 .msg { max-width: 80%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; }
@@ -130,11 +130,14 @@ details > summary { margin-bottom: 8px; }
 .toast.error { background: var(--red); color: #fff; }
 
 /* phone app shell */
+.site-footer { max-width: 1200px; margin: 0 auto; padding: 0 24px 24px; color: var(--muted); font-size: 12px; }
+.site-footer a { color: inherit; text-decoration: underline; }
 .tabbar { display: none; }
 @media (max-width: 760px) {
   .topbar { padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); }
   .topbar nav { display: none; }
-  main { padding: 16px max(12px, env(safe-area-inset-right)) calc(76px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  main { padding: 16px max(12px, env(safe-area-inset-right)) 16px max(12px, env(safe-area-inset-left)); }
+  .site-footer { padding: 0 max(12px, env(safe-area-inset-left)) calc(76px + env(safe-area-inset-bottom)); }  /* clears the fixed tab bar */
   .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
     background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
   .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -144,6 +147,6 @@ details > summary { margin-bottom: 8px; }
   #toasts { bottom: calc(68px + env(safe-area-inset-bottom)); }
   input, textarea { font-size: 16px !important; }  /* iPhone zooms into smaller fields */
   .msg { max-width: 95%; }
-  .chat-main { height: calc(100vh - 210px); }
+  .chat-main { height: calc(100vh - 255px); }
   .hide-phone { display: none; }
 }

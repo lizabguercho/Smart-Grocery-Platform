@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Product names, brands and sizes from Open Food Facts and Open Beauty Facts,
+  matched by barcode into `grocery.product_external_data`
+  (`sql/14_product_external_data.sql`, `python -m src.database_loader.open_food_facts`).
+  Each official export is downloaded in one request, only when it changed.
+  Names are kept apart from `products.item_name_en` as ground truth:
+  `name_he` (Hebrew script) and `name_latin` (Latin script, mostly English).
+  Credited under the ODbL in the README and the web app footer
+
 - Admin page: "What's in the database" (`/api/admin/data`): stores, products,
   current prices and price changes per chain
 
