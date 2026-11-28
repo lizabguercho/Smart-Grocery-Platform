@@ -1,0 +1,122 @@
+"""Choose one display name per product from the names each chain publishes.
+
+The same barcode (``item_code``) is sold by several chains, and each chain
+publishes its own ``ItemName``. Some feeds cut names at a fixed length
+(Shufersal at 24 characters), so keeping "the name from the last file
+loaded" throws away the full name another chain publishes.
+
+Rule, applied per item_code:
+
+1. Compare names after collapsing whitespace.
+2. If every name is a prefix of the longest one (or all are equal), the
+   shorter ones are cut-off copies: keep the longest. Match: ``prefix``
+   (``identical`` when they are all equal, ``single`` with one chain).
+3. Otherwise the chains word the product differently (``conflict``). Drop
+   names that sit exactly at their chain's known length cap, since those
+   are probably cut, unless every name is capped; then keep the longest of
+   what is left. Ties go to the most recent extraction, then to the lowest
+   chain id, so the result is deterministic.
+
+The chosen name is stored as the chain wrote it (only trimmed); whitespace
+is collapsed for comparing and measuring length, never in the stored value.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from enum import Enum
+
+from src.data_extraction.data_extraction_config import SHUFERSAL_CHAIN_ID
+
+# Maximum ItemName length a chain's feed allows. A name of exactly this
+# length is probably cut off. Measured on the raw Shufersal PriceFull files
+# (2026-08-04): no name is longer than 24 characters and 44 % are exactly 24.
+CHAIN_NAME_LENGTH_CAPS: Mapping[str, int] = {SHUFERSAL_CHAIN_ID: 24}
+
+
+class NameMatch(str, Enum):
+    SINGLE = "single"
+    IDENTICAL = "identical"
+    PREFIX = "prefix"
+    CONFLICT = "conflict"
+
+
+@dataclass(frozen=True)
+class ChainItemName:
+    item_code: int
+    chain_id: str
+    item_name: str
+    extraction_date: date | None = None
+
+
+@dataclass(frozen=True)
+class ChosenItemName:
+    item_code: int
+    item_name: str
+    chain_id: str
+    match: NameMatch
+
+
+def normalize_name(name: str) -> str:
+    """Strip and collapse runs of whitespace (feeds pad names inconsistently)."""
+
+    return " ".join(name.split())
+
+
+def is_capped(candidate: ChainItemName) -> bool:
+    cap = CHAIN_NAME_LENGTH_CAPS.get(str(candidate.chain_id))
+    return cap is not None and len(candidate.item_name) == cap
+
+
+def _rank_key(candidate: ChainItemName) -> tuple[int, date, int]:
+    # Longest normalized name first, then most recent extraction, then lowest chain id.
+    newest = candidate.extraction_date or date.min
+    return (-len(normalize_name(candidate.item_name)), -newest.toordinal(), int(candidate.chain_id))
+
+
+def classify_names(candidates: Sequence[ChainItemName]) -> NameMatch:
+    names = [normalize_name(c.item_name) for c in candidates]
+    if len(names) == 1:
+        return NameMatch.SINGLE
+    if len(set(names)) == 1:
+        return NameMatch.IDENTICAL
+    longest = max(names, key=len)
+    if all(longest.startswith(name) for name in names):
+        return NameMatch.PREFIX
+    return NameMatch.CONFLICT
+
+
+def choose_item_name(candidates: Sequence[ChainItemName]) -> ChosenItemName:
+    """Pick the display name for one item_code from its per-chain names."""
+
+    usable = [c for c in candidates if c.item_name and normalize_name(c.item_name)]
+    if not usable:
+        raise ValueError("choose_item_name needs at least one non-empty name")
+    if len({c.item_code for c in usable}) != 1:
+        raise ValueError("choose_item_name expects names for a single item_code")
+
+    match = classify_names(usable)
+    pool = usable
+    if match is NameMatch.CONFLICT:
+        uncapped = [c for c in usable if not is_capped(c)]
+        pool = uncapped or usable
+
+    best = min(pool, key=_rank_key)
+    return ChosenItemName(
+        item_code=best.item_code,
+        item_name=best.item_name.strip(),
+        chain_id=str(best.chain_id),
+        match=match,
+    )
+
+
+def choose_item_names(candidates: Sequence[ChainItemName]) -> list[ChosenItemName]:
+    """Group names by item_code and choose one per product."""
+
+    grouped: dict[int, list[ChainItemName]] = {}
+    for candidate in candidates:
+        if candidate.item_name and normalize_name(candidate.item_name):
+            grouped.setdefault(candidate.item_code, []).append(candidate)
+    return [choose_item_name(group) for _, group in sorted(grouped.items())]

@@ -13,6 +13,7 @@ from src.database_loader.loader import (
     load_product_prices,
     load_products,
     load_stores,
+    refresh_product_names,
 )
 
 
@@ -23,12 +24,41 @@ def test_load_products_upserts_from_staging(patch_loader_connection) -> None:
     load_products()
 
     insert_sql, _ = cursor.executed[0]
-    count_sql, _ = cursor.executed[1]
+    chain_names_sql, _ = cursor.executed[1]
+    select_sql, _ = cursor.executed[2]
+    update_sql, _ = cursor.executed[3]
+    count_sql, _ = cursor.executed[4]
 
     assert "INSERT INTO grocery.products" in insert_sql
     assert "ON CONFLICT (item_code)" in insert_sql
+    assert "INSERT INTO grocery.product_chain_names" in chain_names_sql
+    assert "ON CONFLICT (item_code, chain_id)" in chain_names_sql
+    assert "FROM grocery.product_chain_names" in select_sql
+    assert "UPDATE grocery.products" in update_sql
     assert "SELECT COUNT(*)" in count_sql
     assert "FROM grocery.products" in count_sql
+
+
+def test_refresh_product_names_prefers_full_name_over_cut_copy(patch_loader_connection) -> None:
+    _, cursor = patch_loader_connection
+    cursor.fetchall_value = [
+        (101, 7290027600007, "שעועית שחורה שימורים 439", date(2026, 8, 5)),
+        (101, 7290058140886, "שעועית שחורה שימורים 439 גרם", date(2026, 8, 1)),
+        (102, 7290696200003, "חלב 3%", date(2026, 8, 1)),
+    ]
+
+    updated = refresh_product_names(cursor)
+
+    select_sql, _ = cursor.executed[0]
+    update_sql, rows = cursor.executed[1]
+    assert "products_staging" in select_sql  # only this batch's products
+    assert "UPDATE grocery.products" in update_sql
+    assert updated == 2
+    assert rows == [
+        ("שעועית שחורה שימורים 439 גרם", 7290058140886, "prefix", 101),
+        ("חלב 3%", 7290696200003, "single", 102),
+    ]
+
 
 
 def test_load_product_prices_applies_each_staged_date_in_order(patch_loader_connection) -> None:

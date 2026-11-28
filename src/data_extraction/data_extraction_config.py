@@ -13,6 +13,8 @@ class ShufersalPriceCategory(Enum):
     STORES = 5
 
 
+SHUFERSAL_CHAIN_ID = "7290027600007"
+
 # URL constants for the Shufersal data extraction
 SHUFERSAL_BASE_URL = "https://prices.shufersal.co.il"
 SHUFERSAL_CATEGORY_URL = f"{SHUFERSAL_BASE_URL}/FileObject/UpdateCategory"

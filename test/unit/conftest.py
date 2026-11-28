@@ -80,9 +80,9 @@ class StubRunContext:
 
 
 class FakeCursor:
-    def __init__(self, fetchone_value: object = (0,)) -> None:
+    def __init__(self, fetchone_value: object = (0,), fetchall_value: list[tuple] | None = None) -> None:
         self.fetchone_value = fetchone_value
-        self.fetchall_value: list[tuple] = []
+        self.fetchall_value: list[tuple] = list(fetchall_value or [])
         self.rowcount = 0
         self.executed: list[tuple[str, object]] = []
 

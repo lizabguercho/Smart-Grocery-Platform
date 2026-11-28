@@ -20,7 +20,27 @@ CREATE TABLE IF NOT EXISTS grocery.products (
     unit_of_measure TEXT,
     is_weighted BOOLEAN,
     qty_in_package INTEGER,
-    item_type INTEGER
+    item_type INTEGER,
+    item_name_chain_id BIGINT,
+    item_name_match TEXT
+);
+
+-- ==========================================
+-- Product Chain Names
+-- The latest name each chain publishes for a
+-- product; products.item_name is chosen from
+-- these (src/database_loader/product_names.py)
+-- ==========================================
+
+CREATE TABLE IF NOT EXISTS grocery.product_chain_names (
+    item_code BIGINT NOT NULL,
+    chain_id BIGINT NOT NULL,
+    item_name TEXT NOT NULL,
+    extraction_date DATE,
+
+    CONSTRAINT product_chain_names_pk PRIMARY KEY (item_code, chain_id),
+    CONSTRAINT product_chain_names_product_fk
+        FOREIGN KEY (item_code) REFERENCES grocery.products(item_code)
 );
 
 -- ==========================================

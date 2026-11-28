@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Product names are no longer taken from whichever chain's file was loaded
+  last. Each chain's name is kept in `grocery.product_chain_names`, and
+  `products.item_name` is chosen by `src/database_loader/product_names.py`:
+  the longest name when the others are cut-off prefixes of it (Shufersal cuts
+  names at 24 characters); when chains word it differently, the longest name
+  that is not at its chain's length cap. `products.item_name_match` and
+  `item_name_chain_id` record the decision. Migration
+  `sql/13_product_chain_names.sql` (applied by `migrate`); names fill in with
+  the next full refresh
+
 ### Added
 
 - Admin page: "What's in the database" (`/api/admin/data`): stores, products,
