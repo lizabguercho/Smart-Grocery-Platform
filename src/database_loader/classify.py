@@ -52,6 +52,7 @@ TRAINED_LOG = (
     "Saved category model %s to %s: %d labels, held-out accuracy %.4f, macro-F1 %.4f (n=%d)"
 )
 PREDICTED_LOG = "Category model %s classified %d new comparable product(s): %s"
+NOTHING_TO_CLASSIFY_LOG = "Every comparable product has a category; nothing to classify"
 
 
 def _fetch(connection, sql: str, params: tuple | None = None) -> list[tuple]:
@@ -93,12 +94,16 @@ def classify_new_products(model_dir: Path = CATEGORY_MODEL_DIR,
                           connect: Callable[[], Any] = get_connection) -> int:
     """Classify comparable products without a category with the saved model.
 
-    Raises CategoryModelError when no usable model is saved (never retrains).
+    With nothing to classify (e.g. a fresh database) no model is needed. Otherwise
+    raises CategoryModelError when no usable model is saved (never retrains).
     """
 
-    pipeline, metadata = category_model.load(model_dir)
     with connect() as connection:
         unclassified = fetch_unclassified(connection)
+        if unclassified.empty:
+            LOGGER.info(NOTHING_TO_CLASSIFY_LOG)
+            return 0
+        pipeline, metadata = category_model.load(model_dir)
         categories = category_model.predict(pipeline, unclassified)
         rows = [
             CategoryRow(

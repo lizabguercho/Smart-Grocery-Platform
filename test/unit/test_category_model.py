@@ -154,8 +154,15 @@ def test_classify_new_products_writes_predictions_for_unclassified_only(trained)
     ]
 
 
+def test_nothing_to_classify_needs_no_model(tmp_path: Path) -> None:
+    connection = FakeConnection(FakeCursor({}))  # a fresh database: no comparable products
+
+    assert classify.classify_new_products(tmp_path / "none", connect=lambda: connection) == 0
+    assert not connection.committed
+
+
 def test_classify_without_a_saved_model_writes_nothing(tmp_path: Path) -> None:
-    cursor = FakeCursor({})
+    cursor = FakeCursor({"LEFT JOIN grocery.product_classification": [("1", "חלב", None)]})
     with pytest.raises(category_model.ModelNotFoundError):
         classify.classify_new_products(tmp_path / "none", connect=lambda: FakeConnection(cursor))
     assert cursor.written == []
