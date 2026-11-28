@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `item_name_chain_id` record the decision. Migration
   `sql/13_product_chain_names.sql` (applied by `migrate`); names fill in with
   the next full refresh
+- Rami Levy's feed cuts names at 20 characters (no name longer, 65 % exactly
+  20 on the home server); its 20-character names now count as cut, like
+  Shufersal's 24, when chains word a product differently
 
 ### Added
 

@@ -107,3 +107,31 @@ def test_choose_item_names_groups_by_code_and_skips_blank() -> None:
         ]
     )
     assert [(c.item_code, c.item_name) for c in chosen] == [(1, "חלב 3%"), (2, FULL)]
+
+
+def test_rami_levy_name_at_20_characters_is_capped() -> None:
+    cut = "דאב רולאון נשים אורג"  # Rami Levy, 20 characters, cut mid-word
+    assert len(cut) == 20
+    assert is_capped(name(RAMI_LEVY_CHAIN_ID, cut))
+    assert not is_capped(name(VICTORY_CHAIN_ID, cut))
+
+
+def test_conflict_prefers_uncapped_victory_over_both_capped_chains() -> None:
+    # Product 59096900 on the home server, 2026-11-28.
+    chosen = choose_item_name(
+        [
+            name(SHUFERSAL_CHAIN_ID, "דאו. דאב רול מלפפונים50מ"),
+            name(RAMI_LEVY_CHAIN_ID, "דאב רולאון נשים ניחו"),
+            name(VICTORY_CHAIN_ID, "דאודורנט רולאון מלפפונים"),
+        ]
+    )
+    assert chosen.match is NameMatch.CONFLICT
+    assert chosen.chain_id == VICTORY_CHAIN_ID
+
+
+def test_conflict_skips_capped_rami_levy_name_even_when_longest() -> None:
+    chosen = choose_item_name(
+        [name(RAMI_LEVY_CHAIN_ID, "פאסאטה מוטי - רוטב ע"), name(VICTORY_CHAIN_ID, "רסק עגבניות מוטי")]
+    )
+    assert chosen.match is NameMatch.CONFLICT
+    assert chosen.chain_id == VICTORY_CHAIN_ID
