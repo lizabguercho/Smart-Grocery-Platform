@@ -2,33 +2,20 @@ from __future__ import annotations
 
 import gzip
 import xml.etree.ElementTree as ET
-from datetime import date
 from pathlib import Path
 
 from src.data_extraction.data_extraction_config import GZIP_EXTENSION
-from src.data_extraction.models import Store
-from src.data_extraction.snapshots import parse_stores_filename
+from src.data_extraction.models import (
+    CHAIN_ID_TAGS,
+    SUB_CHAIN_ID_TAGS,
+    Store,
+    first_text,
+)
+from src.data_extraction.snapshots import parse_stores_filename, snapshot_date_iso
 
 
 def extract_date_from_store_filename(file_path: Path) -> str:
-    parsed = parse_stores_filename(file_path.name)
-    if parsed is None:
-        raise ValueError(f"Unexpected filename format: {file_path.name}")
-
-    _, date_text, _ = parsed
-    date_text = date_text[:8]
-    try:
-        if len(date_text) != 8:
-            raise ValueError
-        extraction_date = date(
-            int(date_text[0:4]),
-            int(date_text[4:6]),
-            int(date_text[6:8]),
-        )
-    except (TypeError, ValueError):
-        raise ValueError(f"Invalid date '{date_text}' in filename: {file_path.name}")
-
-    return extraction_date.isoformat()
+    return snapshot_date_iso(file_path.name, parse_stores_filename)
 
 
 def parse_store_file(file_path: Path) -> list[Store]:
@@ -39,7 +26,7 @@ def parse_store_file(file_path: Path) -> list[Store]:
         tree = ET.parse(file_path)
 
     root = tree.getroot()
-    chain_id = root.findtext("ChainID")
+    chain_id = first_text(root, CHAIN_ID_TAGS)
     chain_name = root.findtext("ChainName")
     extraction_date = extract_date_from_store_filename(file_path)
     sub_chains = root.find("SubChains")
@@ -48,9 +35,7 @@ def parse_store_file(file_path: Path) -> list[Store]:
 
     stores = []
     for sub_chain in sub_chains.findall("SubChain"):
-        sub_chain_id = sub_chain.findtext("SubChainID") or sub_chain.findtext(
-            "SubChainId"
-        )
+        sub_chain_id = first_text(sub_chain, SUB_CHAIN_ID_TAGS)
         sub_chain_name = sub_chain.findtext("SubChainName")
         stores_element = sub_chain.find("Stores")
         if stores_element is None:

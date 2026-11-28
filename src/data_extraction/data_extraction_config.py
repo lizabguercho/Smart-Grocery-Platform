@@ -38,10 +38,21 @@ PROMO_FULL_FILE_LABEL = "PromoFull"
 PROMO_FULL_FILENAME_PREFIX = "promofull"
 GZIP_EXTENSION = ".gz"
 XML_EXTENSION = ".xml"
+# Snapshot file names come in two shapes:
+# - long:  PriceFull<chain>-<sub-chain>-<store>-<YYYYMMDD>-<HHMMSS>.gz (Stores: no store part).
+#   Victory's Stores packs the time into the date part (<YYYYMMDDHHMMSS>-<HHMMSS>).
+# - short: PriceFull<chain>-<store>-<YYYYMMDDHHMM>.gz (Keshet Teamim, old Yochananof files).
+# The *_MIN_PARTS values are for the long shape.
 PRICE_FULL_FILENAME_MIN_PARTS = 5
 STORES_FILENAME_MIN_PARTS = 4
 PROMO_FULL_FILENAME_MIN_PARTS = 5
+SHORT_SNAPSHOT_FILENAME_MIN_PARTS = 3
+SHORT_SNAPSHOT_STAMP_DIGITS = 12  # YYYYMMDDHHMM
+SNAPSHOT_DATE_DIGITS = 8  # YYYYMMDD
+SHORT_SNAPSHOT_MISSING_SECONDS = "00"
 DOWNLOAD_CHUNK_SIZE_BYTES = 8192
+# A flat promotion (items directly under <Promotion>, no <Groups>) is stored as this one group.
+FLAT_PROMOTION_GROUP_ID = "1"
 
 # Shufersal HTTP
 SHUFERSAL_PAGE_TIMEOUT_SECONDS = 30
@@ -52,26 +63,33 @@ SHUFERSAL_PARAM_STORE_ID = "storeId"
 SHUFERSAL_PARAM_PAGE = "page"
 HTML_PARSER = "html.parser"
 
-# Rami Levy identification / FTP source (Cerberus published prices)
+# Cerberus "published prices" portal (Rami Levy, Yochananof, Osher Ad, Tiv Taam,
+# Keshet Teamim). Its FTP server (url.retail.publishedprices.co.il) only allows active
+# mode, which cannot work from a Docker container, so the same files are fetched from
+# the portal's HTTPS interface. Each chain signs in with its own public username and
+# an empty password.
+CERBERUS_PORTAL_BASE_URL = "https://url.publishedprices.co.il"
+CERBERUS_PORTAL_LOGIN_PAGE_PATH = "/login"
+CERBERUS_PORTAL_LOGIN_PATH = "/login/user"
+CERBERUS_PORTAL_FILES_PAGE_PATH = "/file"
+CERBERUS_PORTAL_LIST_PATH = "/file/json/dir"
+CERBERUS_PORTAL_DOWNLOAD_PATH = "/file/d/{name}"
+CERBERUS_PORTAL_PASSWORD = ""
+CERBERUS_PORTAL_TIMEOUT_SECONDS = 60
+CERBERUS_PORTAL_LIST_PAGE_SIZE = 100_000  # the listing is paged; one page holds every file
+CERBERUS_PORTAL_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
+
 RAMI_LEVY_CHAIN_ID = "7290058140886"
-RAMI_LEVY_UNSUPPORTED_STORE_ID = "039"
-RAMI_LEVY_PRICE_FULL_RAW_DATA_DIR = PRICE_FULL_RAW_DATA_DIR / Chain.RAMI_LEVY.value
-RAMI_LEVY_STORES_RAW_DATA_DIR = STORES_RAW_BASE_DIR / Chain.RAMI_LEVY.value
-RAMI_LEVY_PROMO_FULL_RAW_DATA_DIR = PROMO_FULL_RAW_BASE_DIR / Chain.RAMI_LEVY.value
-# Rami Levy publishes through the Cerberus "published prices" portal. Its FTP server
-# (url.retail.publishedprices.co.il) only allows active mode, which cannot work from a
-# Docker container, so the same files are fetched from the portal's HTTPS interface.
-RAMI_LEVY_PORTAL_BASE_URL = "https://url.publishedprices.co.il"
-RAMI_LEVY_PORTAL_LOGIN_PAGE_PATH = "/login"
-RAMI_LEVY_PORTAL_LOGIN_PATH = "/login/user"
-RAMI_LEVY_PORTAL_FILES_PAGE_PATH = "/file"
-RAMI_LEVY_PORTAL_LIST_PATH = "/file/json/dir"
-RAMI_LEVY_PORTAL_DOWNLOAD_PATH = "/file/d/{name}"
 RAMI_LEVY_PORTAL_USERNAME = "RamiLevi"
-RAMI_LEVY_PORTAL_PASSWORD = ""
-RAMI_LEVY_PORTAL_TIMEOUT_SECONDS = 60
-RAMI_LEVY_PORTAL_LIST_PAGE_SIZE = 100_000  # the listing is paged; one page holds every file
-RAMI_LEVY_PORTAL_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
+RAMI_LEVY_UNSUPPORTED_STORE_ID = "039"
+YOCHANANOF_CHAIN_ID = "7290803800003"
+YOCHANANOF_PORTAL_USERNAME = "yohananof"
+OSHER_AD_CHAIN_ID = "7290103152017"
+OSHER_AD_PORTAL_USERNAME = "osherad"
+TIV_TAAM_CHAIN_ID = "7290873255550"
+TIV_TAAM_PORTAL_USERNAME = "TivTaam"
+KESHET_TEAMIM_CHAIN_ID = "7290785400000"
+KESHET_TEAMIM_PORTAL_USERNAME = "Keshet"
 
 # Saved category classifier (trained from the labels in the database, never in the image:
 # the labels come from SuperCompare). On the home server this folder is a Docker volume.
@@ -88,21 +106,21 @@ OPEN_FOOD_FACTS_USER_AGENT = "smart-grocery-platform/0.1 (personal price-compari
 OPEN_FOOD_FACTS_TIMEOUT_SECONDS = 120
 OPEN_FOOD_FACTS_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 
-# Victory identification / HTTP API source (laibcatalog)
-VICTORY_PRICE_FULL_RAW_DATA_DIR = PRICE_FULL_RAW_DATA_DIR / Chain.VICTORY.value
-VICTORY_STORES_RAW_DATA_DIR = STORES_RAW_BASE_DIR / Chain.VICTORY.value
-VICTORY_PROMO_FULL_RAW_DATA_DIR = PROMO_FULL_RAW_BASE_DIR / Chain.VICTORY.value
-VICTORY_BASE_URL = "https://laibcatalog.co.il"
+# laibcatalog HTTP API (Matrix platform): Victory and Mahsanei HaShuk. The chain is
+# chosen with the `edi` parameter (its chain id), which is also the download folder.
+LAIBCATALOG_BASE_URL = "https://laibcatalog.co.il"
+LAIBCATALOG_FILES_API_PATH = "/webapi/api/getfiles"
+LAIBCATALOG_DOWNLOAD_PATH_PREFIX = "/webapi"
+LAIBCATALOG_API_TIMEOUT_SECONDS = 60
+LAIBCATALOG_DOWNLOAD_TIMEOUT_SECONDS = 120
+LAIBCATALOG_EDI_PARAM = "edi"
+LAIBCATALOG_FILE_TYPE_KEY = "fileType"
+LAIBCATALOG_FILE_DATE_KEY = "fileDate"
+LAIBCATALOG_FILE_NAME_KEY = "fileName"
+LAIBCATALOG_BRANCH_NUMBER_KEY = "branchNumber"
+LAIBCATALOG_PRICE_FULL_FILE_TYPE = "pricefull"
+LAIBCATALOG_STORES_FILE_TYPE = "stores"
+LAIBCATALOG_PROMO_FULL_FILE_TYPE = "promofull"
+
 VICTORY_CHAIN_ID = "7290696200003"
-VICTORY_FILES_API_PATH = "/webapi/api/getfiles"
-VICTORY_DOWNLOAD_PATH_PREFIX = "/webapi"
-VICTORY_API_TIMEOUT_SECONDS = 60
-VICTORY_DOWNLOAD_TIMEOUT_SECONDS = 120
-VICTORY_EDI_PARAM = "edi"
-VICTORY_FILE_TYPE_KEY = "fileType"
-VICTORY_FILE_DATE_KEY = "fileDate"
-VICTORY_FILE_NAME_KEY = "fileName"
-VICTORY_BRANCH_NUMBER_KEY = "branchNumber"
-VICTORY_PRICE_FULL_FILE_TYPE = "pricefull"
-VICTORY_STORES_FILE_TYPE = "stores"
-VICTORY_PROMO_FULL_FILE_TYPE = "promofull"
+MAHSANEI_HASHUK_CHAIN_ID = "7290661400001"

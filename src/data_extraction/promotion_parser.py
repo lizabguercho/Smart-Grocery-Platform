@@ -2,40 +2,32 @@ from __future__ import annotations
 
 import gzip
 import xml.etree.ElementTree as ET
-from datetime import date
 from pathlib import Path
 
 from src.data_extraction.data_extraction_config import (
+    FLAT_PROMOTION_GROUP_ID,
     GZIP_EXTENSION,
     RAMI_LEVY_CHAIN_ID,
 )
-from src.data_extraction.models import Promotion, PromotionGroup, PromotionItem
+from src.data_extraction.models import (
+    CHAIN_ID_TAGS,
+    STORE_ID_TAGS,
+    SUB_CHAIN_ID_TAGS,
+    Promotion,
+    PromotionGroup,
+    PromotionItem,
+    first_text,
+)
 from src.data_extraction.snapshots import (
     is_unsupported_rami_levy_promo_filename,
     is_unsupported_rami_levy_store_id,
     parse_promo_full_filename,
+    snapshot_date_iso,
 )
 
 
 def extract_date_from_promo_full_filename(file_path: Path) -> str:
-    parsed = parse_promo_full_filename(file_path.name)
-    if parsed is None:
-        raise ValueError(f"Unexpected filename format: {file_path.name}")
-
-    _, date_text, _ = parsed
-    date_text = date_text[:8]
-    try:
-        if len(date_text) != 8:
-            raise ValueError
-        extraction_date = date(
-            int(date_text[0:4]),
-            int(date_text[4:6]),
-            int(date_text[6:8]),
-        )
-    except (TypeError, ValueError):
-        raise ValueError(f"Invalid date '{date_text}' in filename: {file_path.name}")
-
-    return extraction_date.isoformat()
+    return snapshot_date_iso(file_path.name, parse_promo_full_filename)
 
 
 def _is_unsupported_rami_levy_store(
@@ -68,9 +60,9 @@ def parse_promo_full_file(file_path: Path) -> list[Promotion]:
     root = tree.getroot()
 
     # Root metadata is shared by every promotion in this file.
-    chain_id = root.findtext("ChainID")
-    sub_chain_id = root.findtext("SubChainID")
-    store_id = root.findtext("StoreID")
+    chain_id = first_text(root, CHAIN_ID_TAGS)
+    sub_chain_id = first_text(root, SUB_CHAIN_ID_TAGS)
+    store_id = first_text(root, STORE_ID_TAGS)
     bikoret_no = root.findtext("BikoretNo")
 
     if _is_unsupported_rami_levy_store(chain_id, store_id):
@@ -91,6 +83,22 @@ def parse_promo_full_file(file_path: Path) -> list[Promotion]:
     for promotion_element in promotions_element.findall("Promotion"):
         groups: list[PromotionGroup] = []
         groups_element = promotion_element.find("Groups")
+
+        # Flat schema (Keshet Teamim's short-named files): items sit directly
+        # under the promotion; they become one group.
+        flat_items_element = promotion_element.find("PromotionItems")
+        if groups_element is None and flat_items_element is not None:
+            groups.append(
+                PromotionGroup(
+                    group_id=FLAT_PROMOTION_GROUP_ID,
+                    min_purchase_amount=None,
+                    discount_type=None,
+                    items=[
+                        PromotionItem.from_flat_xml(item_element, promotion_element)
+                        for item_element in flat_items_element.findall("Item")
+                    ],
+                )
+            )
 
         # Level 2: each Group under Groups.
         if groups_element is not None:

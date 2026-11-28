@@ -229,3 +229,81 @@ def test_parse_promo_full_files_skips_unreadable_gzip(tmp_path: Path) -> None:
     path.write_bytes(b"not gzip")
 
     assert parse_promo_full_files([path]) == []
+
+
+# Keshet Teamim's short-named PromoFull files use the flat promotion schema
+# (excerpt of PromoFull7290785400000-002-202611280011.gz, 2026-11-28).
+KESHET_FLAT_XML = """\
+<?xml version="1.0" encoding="utf-8"?>
+<Root>
+  <XmlDocVersion>19</XmlDocVersion>
+  <ChainId>7290785400000</ChainId>
+  <SubChainId>1</SubChainId>
+  <StoreId>002</StoreId>
+  <BikoretNo>1</BikoretNo>
+  <Promotions Count="1">
+    <Promotion>
+      <PromotionId>1216</PromotionId>
+      <PromotionDescription>Cookies 2 for 14.90</PromotionDescription>
+      <PromotionUpdateDate>2024-07-01 00:00</PromotionUpdateDate>
+      <PromotionStartDate>2012-05-06</PromotionStartDate>
+      <PromotionStartHour>00:00:00</PromotionStartHour>
+      <PromotionEndDate>2026-12-28</PromotionEndDate>
+      <PromotionEndHour>23:59:00</PromotionEndHour>
+      <RewardType>1</RewardType>
+      <AllowMultipleDiscounts>1</AllowMultipleDiscounts>
+      <IsWeightedPromo>0</IsWeightedPromo>
+      <AdditionalRestrictions>
+        <AdditionalIsCoupon>0</AdditionalIsCoupon>
+        <AdditionalGiftCount>0</AdditionalGiftCount>
+      </AdditionalRestrictions>
+      <MinQty>2.00</MinQty>
+      <DiscountedPrice>14.90</DiscountedPrice>
+      <DiscountedPricePerMida>7.45</DiscountedPricePerMida>
+      <MinNoOfItemOfered>10</MinNoOfItemOfered>
+      <PromotionItems>
+        <Item>
+          <ItemCode>7290010259007</ItemCode>
+          <ItemType>1</ItemType>
+          <IsGiftItem>0</IsGiftItem>
+        </Item>
+        <Item>
+          <ItemCode>7290010259014</ItemCode>
+          <ItemType>1</ItemType>
+          <IsGiftItem>0</IsGiftItem>
+        </Item>
+      </PromotionItems>
+      <Clubs>
+        <ClubId>0</ClubId>
+      </Clubs>
+    </Promotion>
+  </Promotions>
+</Root>
+"""
+
+
+def test_parse_promo_full_files_reads_keshet_flat_promotions(tmp_path: Path) -> None:
+    path = _write_gzip_xml(tmp_path, "PromoFull7290785400000-002-202611280011.gz", KESHET_FLAT_XML)
+
+    (promotion,) = parse_promo_full_files([path])
+
+    assert (promotion.chain_id, promotion.sub_chain_id, promotion.store_id) == (
+        "7290785400000",
+        "1",
+        "002",
+    )
+    assert promotion.extraction_date == "2026-11-28"
+    assert promotion.promotion_id == "1216"
+    assert promotion.promotion_start_date_time == "2012-05-06"
+    assert promotion.promotion_end_date_time == "2026-12-28"
+    assert promotion.promotion_update_time == "2024-07-01 00:00"
+    assert promotion.club_id == "0"
+    assert promotion.additional_is_coupon == "0"
+    assert promotion.additional_restrictions is None
+    assert promotion.min_no_of_item_offered == "10"
+    (group,) = promotion.groups
+    assert group.group_id == "1"
+    assert [item.item_code for item in group.items] == ["7290010259007", "7290010259014"]
+    first = group.items[0]
+    assert (first.reward_type, first.min_qty, first.discounted_price) == ("1", "2.00", "14.90")
+    assert (first.discounted_price_per_mida, first.is_weighted) == ("7.45", "0")

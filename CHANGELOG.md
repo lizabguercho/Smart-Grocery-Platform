@@ -7,7 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Five more chains are extracted and loaded: Yochananof, Osher Ad, Tiv Taam
+  and Keshet Teamim from the Cerberus published-prices portal (each with its
+  public account), and Mahsanei HaShuk from laibcatalog. `refresh` loads them
+  with the others (`--chain yochananof|osher_ad|tiv_taam|keshet_teamim|mahsanei_hashuk`
+  for one). Their products, names and prices go to `products`,
+  `product_chain_names`, `price_history` and `chain_prices`; the comparison
+  table, web app and assistant still compare Shufersal, Rami Levy and Victory
+- The Cerberus and laibcatalog downloaders take the chain as a `ChainSource`
+  (`src/data_extraction/chain_sources.py`); `rami_levy/` and `victory/` became
+  `cerberus/` and `laibcatalog/`. Rami Levy and Victory keep their folders and
+  file selection
+- File names in the short shape (`PriceFull<chain>-<store>-<YYYYMMDDHHMM>.gz`,
+  Keshet Teamim) are read, and the alternative tag spellings of those files
+  (`ChainId`, `StoreId`, `ManufacturerName`, `PriceUpdateDate`, ...) and their
+  flat PromoFull schema are parsed
+- Osher Ad, Keshet Teamim and Yochananof cut product names at 20 characters
+  (measured on a sample load); their 20-character names count as cut, like
+  Rami Levy's
+
 ### Fixed
+
+- `price_comparison` keeps only products that at least two of Shufersal,
+  Rami Levy and Victory price, so products shared only with the new chains do
+  not show up there with empty prices
+- A Cerberus listing's files of another chain, and files whose date is
+  written in a different shape (2024 short names in Yochananof's listing),
+  can no longer be picked as the latest snapshot
+- A PriceFull file whose name has no readable date is skipped instead of
+  stopping its batch
 
 - Product names are no longer taken from whichever chain's file was loaded
   last. Each chain's name is kept in `grocery.product_chain_names`, and

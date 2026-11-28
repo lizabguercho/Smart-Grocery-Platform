@@ -124,7 +124,8 @@ Canonical ETL document. Covers:
 
 - one CLI: `python -m src.etl --chain … --extract …`
 - Strategy + Factory + Pipeline
-- how Shufersal (HTTP), Rami Levy (HTTPS portal), and Victory (API) differ
+- how Shufersal (HTTP), the Cerberus portal (Rami Levy and four more chains),
+  and laibcatalog (Victory, Mahsanei HaShuk) differ
 - PriceFull staging → `products` → `product_prices`
 - PromoFull → `promotions` / `promotion_groups` / `promotion_items`
 - keys, validation, and known gaps (PromoFull item codes missing from
@@ -237,7 +238,7 @@ reality changes; do not pretend the original context never existed.
 | ADR | Decision | Read when you need to know… |
 |---|---|---|
 | [0001](adr/0001-etl-pipeline-orchestration.md) | One `Pipeline` object, Strategy + Factory | Why there is not a `process_*.py` per chain |
-| [0002](adr/0002-three-chains-and-extraction.md) | Exactly Shufersal, Rami Levy, Victory; official files only | Why not every Israeli chain, and why not scrape storefronts |
+| [0002](adr/0002-three-chains-and-extraction.md) | Shufersal, Rami Levy, Victory compared; five more chains loaded (2026-11-29); official files only | Why not every Israeli chain, why not scrape storefronts, and how the extra chains reuse the two platforms |
 | [0003](adr/0003-remote-analytical-database.md) | Local full DB + small remote analytical DB | Why Supabase and which tables are shared |
 | [0004](adr/0004-product-categorization-and-training-sample.md) | Categorize comparable products; SuperCompare silver labels first | Sample sizes, coverage, what not to train on |
 | [0005](adr/0005-resilient-supercompare-crawler.md) | Checkpointed, retrying SuperCompare crawler | Why pages are saved under `data/raw/supercompare/` |

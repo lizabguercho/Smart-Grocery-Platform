@@ -1,11 +1,12 @@
-# 0002. Three chains and data extraction
+# 0002. Chains and data extraction
 
 ## Status
 
 Accepted
 
 This record will be updated if another chain is added or if the
-extract sources change.
+extract sources change. Updated 2026-11-29: five more chains are loaded
+(see the last section); the comparison table still covers the first three.
 
 Related: [etl_pipeline.md](../etl_pipeline.md) ·
 [Documentation map](../README.md)
@@ -131,3 +132,53 @@ list the files as JSON, download each one. `rami_levy/portal.py` does
 this; file selection is unchanged. Only the transport changed, as this ADR
 intends.
 
+
+## Update (2026-11-29): five more chains on the same two platforms
+
+Five chains are now extracted and loaded, reusing the two shared platforms
+the project already supports. No new transport and no new parser:
+
+| Chain | Chain id | Platform | Public account |
+|-------|----------|----------|----------------|
+| Yochananof | 7290803800003 | Cerberus portal | `yohananof` |
+| Osher Ad | 7290103152017 | Cerberus portal | `osherad` |
+| Tiv Taam | 7290873255550 | Cerberus portal | `TivTaam` |
+| Keshet Teamim | 7290785400000 | Cerberus portal | `Keshet` |
+| Mahsanei HaShuk | 7290661400001 | laibcatalog (Matrix) | `edi` = chain id |
+
+These are the statutory price-transparency files, through the same
+portals Rami Levy and Victory publish to; the project's rule of official
+files only is unchanged.
+
+The Cerberus and laibcatalog downloaders now take the chain as a
+`ChainSource` (`src/data_extraction/chain_sources.py`: chain id, public
+account, raw-data folders), so a chain on either platform is a few lines
+of configuration and a one-line extractor class. Rami Levy and Victory
+keep their folders and file selection; the code moved from `rami_levy/`
+and `victory/` to `cerberus/` and `laibcatalog/`.
+
+Differences found in the files and handled in the shared code:
+
+- Keshet Teamim names most files in a short shape,
+  `PriceFull7290785400000-318-202611280010.gz` (store, then
+  `YYYYMMDDHHMM`), next to a few long-shape ones. Its short-named files spell
+  root and item tags differently (`ChainId`, `StoreId`, `ManufacturerName`,
+  `PriceUpdateDate`) and its PromoFull uses the flat promotion schema
+  (no `<Groups>`).
+- Yochananof's listing keeps 2024 files next to today's, and Keshet's lists
+  another chain's 2024 file. File dates are normalized to `YYYYMMDD` before
+  the latest date is picked, and only names starting with the chain's own
+  id are considered.
+- Osher Ad, Keshet Teamim and Yochananof cut `ItemName` at 20 characters
+  (added to `CHAIN_NAME_LENGTH_CAPS`); Tiv Taam and Mahsanei HaShuk do not.
+
+What did not change: `grocery.price_comparison`, the web app and the
+assistant still compare Shufersal, Rami Levy and Victory only (one price
+column per chain). The new chains' products, names and prices load into
+`products`, `product_chain_names`, `price_history` and `chain_prices`.
+`price_comparison` keeps only products that at least two of its three
+chains price, so products shared only with the new chains do not appear
+there with empty prices. Showing the new chains in the comparison is a
+separate change: the analytical tables would move from one column per
+chain to one row per chain (`chain_prices` already has that shape), and
+the queries, web app and assistant would read from it.
