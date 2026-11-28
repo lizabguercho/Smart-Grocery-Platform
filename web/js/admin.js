@@ -4,6 +4,7 @@
 const fmt = new Intl.NumberFormat("en-US");
 const SVG = "http://www.w3.org/2000/svg";
 let timer = null;
+const DATA_EVERY_MS = 60000;   // the breakdown scans the price history: once a minute is plenty
 
 export function stopAdmin() { clearTimeout(timer); timer = null; }
 
@@ -12,11 +13,13 @@ export async function adminPage(app, h, runId = null) {
   const health = h("div", {}, h("div", { class: "card empty" }, "Loading…"));
   const refresh = h("div", {});
   const runs = h("div", {});
+  const data = h("div", {});
+  let dataAt = 0;
   app.replaceChildren(
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Admin"),
       h("div", { class: "sub muted" }, "Database health and data refreshes, live")),
       runId ? h("a", { href: "#/admin" }, "← Latest refresh") : null),
-    h("div", { class: "stack" }, refresh, health, runs));
+    h("div", { class: "stack" }, refresh, data, health, runs));
 
   const tick = async () => {
     if (!document.body.contains(refresh)) return stopAdmin();   // left the page
@@ -31,6 +34,10 @@ export async function adminPage(app, h, runId = null) {
       refresh.replaceChildren(run ? runView(h, run) : h("div", { class: "card empty" }, "No data refresh has run yet."));
       runs.replaceChildren(runsView(h, past));
       running = run?.status === "running";
+      if (Date.now() - dataAt > DATA_EVERY_MS) {
+        dataAt = Date.now();
+        get("/api/admin/data").then((d) => data.replaceChildren(dataView(h, d))).catch(() => { dataAt = 0; });
+      }
     } catch (e) {
       health.replaceChildren(h("div", { class: "card empty" }, `Can't reach the database: ${e.message}`));
     }
@@ -86,6 +93,42 @@ function healthView(h, db) {
           h("td", {}, h("code", {}, t.name)), h("td", { class: "num" }, fmt.format(t.rows)), h("td", { class: "num" }, bytes(t.size_bytes)),
           h("td", { class: "num" }, fmt.format(t.inserted)), h("td", { class: "num" }, fmt.format(t.updated)),
           h("td", { class: "hide-phone muted" }, when(t.last_analyzed)))))))));
+}
+
+// ---------------------------------------------------------------- what the rows are
+function dataView(h, d) {
+  const stat = (value, label) => h("div", { class: "stat" }, h("b", {}, value), h("span", {}, label));
+  const sum = (key) => d.chains.reduce((n, c) => n + c[key], 0);
+  const current = sum("current_prices"), stores = sum("stores_with_prices");
+  const perStore = stores ? Math.round(current / stores) : 0;
+  const day = (iso) => iso ? new Date(`${iso}T00:00:00`).toLocaleDateString([], { month: "short", day: "numeric" }) : "—";
+  return h("div", { class: "card" },
+    h("h2", { style: "margin-top:0" }, "What's in the database"),
+    h("p", { class: "muted small", style: "margin-top:-4px" },
+      `A price row is one product's price in one store. ${fmt.format(current)} current prices = `
+      + `${fmt.format(stores)} stores × about ${fmt.format(perStore)} products each. `
+      + "A new row is added only when a price changes."),
+    h("div", { class: "stats" },
+      stat(fmt.format(d.products), "products (barcodes)"),
+      stat(fmt.format(d.comparable_products), "comparable: in 2+ chains"),
+      stat(fmt.format(d.in_all_three_chains), "in all three chains"),
+      stat(fmt.format(current), "current prices"),
+      stat(fmt.format(sum("price_changes")), `price changes recorded · ${fmt.format(sum("price_changes_7_days"))} in 7 days`)),
+    h("div", { class: "table-wrap", style: "margin-top:14px" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Chain"), h("th", { class: "num" }, "Stores"), h("th", { class: "num" }, "Products"),
+        h("th", { class: "num" }, "Current prices"), h("th", { class: "num hide-phone" }, "Per store"),
+        h("th", { class: "num" }, "Price changes"), h("th", { class: "num hide-phone" }, "Last 7 days"),
+        h("th", { class: "hide-phone" }, "Since"), h("th", { class: "hide-phone" }, "Latest file"))),
+      h("tbody", {}, ...d.chains.map((c) => h("tr", {},
+        h("td", {}, c.chain),
+        h("td", { class: "num" }, c.stores_with_prices === c.stores ? fmt.format(c.stores) : `${fmt.format(c.stores_with_prices)} of ${fmt.format(c.stores)}`),
+        h("td", { class: "num" }, fmt.format(c.products)),
+        h("td", { class: "num" }, fmt.format(c.current_prices)),
+        h("td", { class: "num hide-phone" }, c.stores_with_prices ? fmt.format(Math.round(c.current_prices / c.stores_with_prices)) : "—"),
+        h("td", { class: "num" }, fmt.format(c.price_changes)),
+        h("td", { class: "num hide-phone" }, fmt.format(c.price_changes_7_days)),
+        h("td", { class: "hide-phone muted" }, day(c.history_since)),
+        h("td", { class: "hide-phone muted" }, day(c.latest_file))))))));
 }
 
 // ---------------------------------------------------------------- one refresh

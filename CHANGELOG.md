@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Admin page: "What's in the database" (`/api/admin/data`): stores, products,
+  current prices and price changes per chain
+
 ### Changed
 
 - Prices: `grocery.price_history` keeps one row per price period (a new row only

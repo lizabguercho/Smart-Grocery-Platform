@@ -94,6 +94,8 @@ Restoring a backup: see the top of `backup.ps1`.
   while a refresh runs.
 - **Steps and batch log**: files, batches, rows and time per step; every batch with its rows, the files it
   covered and, if it failed, the error. The other batches still load when one fails.
+- **What's in the database**: per chain, stores, products, current prices (one per product and store) and
+  price changes recorded (all, and the last 7 days), with the comparable products. Updated once a minute.
 - **Database**: size on disk, rows, uptime, connections, cache hit rate, longest running query, and every
   table's rows, size, inserts and updates.
 - **Past refreshes**: click one to see it in detail.

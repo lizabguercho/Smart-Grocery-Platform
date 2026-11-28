@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -29,6 +29,8 @@ BATCHES = [
     ("shufersal", "prices_full", 10, NOW - timedelta(minutes=1), NOW, "succeeded",
      10, 64_000, 30_000, 650_000, None, "PriceFull-091.gz", "PriceFull-100.gz"),
 ]
+CHAIN_DATA = (7290027600007, "Shufersal", 410, 402, 18_500, 2_326_435, 1_200, 300, 2_327_635,
+              date(2026, 11, 28), date(2026, 11, 29))
 PREVIOUS = [("shufersal", "stores", Decimal(60)), ("victory", "prices_full", Decimal(600))]
 
 
@@ -42,6 +44,8 @@ def client():
         "seconds_per_batch": STEPS,
         "JOIN grocery.etl_steps AS s ON s.step_id = b.step_id": BATCHES,
         "DISTINCT ON (s.chain, s.extract_type)": PREVIOUS,
+        "in_all_three_chains": [(61_388, 14_366, 6_012)],
+        "GROUP BY ph.chain_id": [CHAIN_DATA],
     })
     app = create_app(config=make_config(), model=TestModel())
     with (
@@ -62,6 +66,17 @@ def test_database_health_reports_size_connections_and_tables(client) -> None:
         "name": "price_history", "rows": 2_700_000, "size_bytes": 900_000_000,
         "inserted": 2_700_000, "updated": 12, "last_analyzed": body["tables"][0]["last_analyzed"],
     }
+
+
+def test_data_breakdown_explains_the_price_rows_per_chain(client) -> None:
+    body = client.get("/api/admin/data").json()
+
+    assert (body["products"], body["comparable_products"], body["in_all_three_chains"]) == (61_388, 14_366, 6_012)
+    shufersal = body["chains"][0]
+    assert shufersal["chain"] == "Shufersal"
+    assert (shufersal["stores_with_prices"], shufersal["current_prices"]) == (402, 2_326_435)
+    assert shufersal["price_changes"] == 1_200
+    assert shufersal["latest_file"] == "2026-11-29"
 
 
 def test_recent_runs(client) -> None:
