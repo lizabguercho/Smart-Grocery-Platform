@@ -179,3 +179,16 @@ def test_train_model_reads_labels_and_saves(tmp_path: Path) -> None:
     assert metadata.labels == len(frame)
     assert metadata.label_methods == {"supercompare_silver": len(frame)}
     assert category_model.read_metadata(tmp_path / "model").version == "1.0.0"
+
+
+def test_labels_are_read_in_a_fixed_order() -> None:
+    # The held-out split and the fitted model depend on row order (0.839 to 0.887
+    # accuracy on the same 5,465 labels): without ORDER BY, two databases differ.
+    assert "ORDER BY pc.item_code" in classify.LABELS_SQL
+
+
+def test_training_is_reproducible_for_the_same_rows() -> None:
+    frame = labeled_frame()
+    _, first = category_model.train(frame, "1.0.1")
+    _, second = category_model.train(frame.copy(), "1.0.1")
+    assert (first.holdout_accuracy, first.holdout_macro_f1) == (second.holdout_accuracy, second.holdout_macro_f1)
