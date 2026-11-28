@@ -111,6 +111,7 @@ The full text log of each refresh is still in `refresh.log`, and the app's in `d
 |---|---|
 | Use it | `https://<pc-name>.<tailnet>.ts.net:8444` |
 | Load prices now | `powershell -ExecutionPolicy Bypass -File .\refresh-data.ps1` |
+| Load names and sizes from Open Food Facts (about 2 min, re-run monthly) | `docker compose --profile tools run --rm --entrypoint python etl -m src.database_loader.open_food_facts` |
 | Follow a refresh | the **Admin** tab, or `Get-Content refresh.log -Wait -Tail 20` |
 | Logs | `docker compose logs -f app` |
 | Query the database | `docker compose exec db psql -U grocery -d grocery` |

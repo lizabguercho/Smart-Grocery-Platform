@@ -33,8 +33,9 @@ def test_apply_schema_runs_the_files_in_order() -> None:
     conversion = migrate.SCHEMA_FILES.index("12_price_history.sql")
     assert executed.index(next(sql for sql in executed if "latest_product_prices" in sql)) < conversion
     assert "DROP TABLE grocery.product_prices" in executed[conversion]
-    # Per-chain product names come after the products table exists.
-    assert "grocery.product_chain_names" in executed[-1]
+    # Per-chain names and external data come after the products table exists.
+    assert "grocery.product_chain_names" in executed[migrate.SCHEMA_FILES.index("13_product_chain_names.sql")]
+    assert "grocery.product_external_data" in executed[-1]
 
 
 def test_reader_role_gets_only_select_and_a_read_only_default() -> None:

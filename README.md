@@ -142,6 +142,19 @@ More: [docs/project-roadmap.md](docs/project-roadmap.md) ·
 
 ---
 
+## Data sources
+
+- **Prices, stores and product names:** the PriceFull and Stores files that
+  Shufersal, Rami Levy and Victory must publish under Israel's Food Act
+  price-transparency rules.
+- **Extra product names and sizes:** [Open Food Facts](https://world.openfoodfacts.org)
+  and [Open Beauty Facts](https://world.openbeautyfacts.org), matched by
+  barcode (`grocery.product_external_data`). Their data is available under the
+  [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/);
+  this project credits them wherever that data is shown.
+
+---
+
 ## Stack
 
 Python 3.11 · PostgreSQL · SQL · Tableau · FastAPI · pandas ·
