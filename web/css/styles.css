@@ -165,6 +165,9 @@ tr.nearby-row td { background: var(--surface-2); }
 /* the price table scrolls sideways on phones: keep this panel in view */
 tr.nearby-row td > div { position: sticky; left: 12px; max-width: calc(100vw - 72px); }
 .leaflet-container { font: inherit; background: var(--surface-2); }
+/* several stores at one point (their town's centre): one marker with a count */
+.store-count span { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--surface); color: var(--text); border: 2px solid var(--muted); font-size: 12px; font-weight: 700; box-shadow: var(--shadow); }
 
 #toasts { position: fixed; bottom: 18px; right: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 30; }
 .toast { background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: 8px; font-size: 13px; box-shadow: var(--shadow); }

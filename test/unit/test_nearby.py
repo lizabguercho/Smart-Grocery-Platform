@@ -71,6 +71,16 @@ def test_equal_totals_go_to_the_nearer_store() -> None:
     assert [b.store.chain_id for b in result.stores] == [RAMI_LEVY, VICTORY]
 
 
+def test_equal_totals_go_to_a_precise_location_before_a_town_centre() -> None:
+    town_centre = NearbyStore.from_row(store_row(VICTORY, 3, 0.0, "city"))
+    on_its_street = store(RAMI_LEVY, 2, 1.5)
+    prices = [price(VICTORY, 3, MILK, "5.90"), price(RAMI_LEVY, 2, MILK, "5.90")]
+
+    result = price_basket([MILK], [town_centre, on_its_street], prices)
+
+    assert [b.store.chain_id for b in result.stores] == [RAMI_LEVY, VICTORY]
+
+
 def test_item_sold_nowhere_nearby_leaves_no_split_total() -> None:
     result = price_basket([MILK, EGGS], [store(SHUFERSAL, 1, 1.0)], [price(SHUFERSAL, 1, MILK, "5.00")])
 

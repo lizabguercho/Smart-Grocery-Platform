@@ -299,11 +299,7 @@ function nearbyPage() {
   const basket = getBasket();
   results.append(basketCard(basket));
   if (!place) return;
-  if (!basket.length) {
-    results.append(h("div", { class: "card empty" }, "Your basket is empty. Add products from ",
-      h("a", { href: "#/compare" }, "Compare prices"), "."));
-    return;
-  }
+  if (!basket.length) { renderStoresAround(place, results); return; }
   renderNearby(place, basket, results);
 }
 
@@ -321,17 +317,49 @@ function basketCard(basket) {
       : h("p", { class: "muted" }, "Search products on ", h("a", { href: "#/compare" }, "Compare prices"), " and tap “+ Basket”."));
 }
 
+async function postJson(url, body) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `The server answered ${res.status}`);
+  return res.json();
+}
+
+// Stores with a precise location first, nearest first; then those placed only at their town's centre.
+const byLocationThenDistance = (a, b) =>
+  (a.precision === "city") - (b.precision === "city") || a.distance_km - b.distance_km;
+
+// No basket yet: the stores around you, on the map.
+async function renderStoresAround(place, results) {
+  const loading = h("div", { class: "card empty" }, "Finding stores near you…");
+  results.append(loading);
+  let stores;
+  try {
+    const q = new URLSearchParams({ lat: place.lat, lon: place.lon, radius_km: place.radius });
+    stores = await getJson(`/api/stores/nearby?${q}`);
+  } catch (e) { loading.replaceWith(h("div", { class: "card empty" }, e.message)); return; }
+  if (!stores.length) {
+    loading.replaceWith(h("div", { class: "card empty" }, `No store we know of within ${place.radius} km of ${place.label}. Try a wider radius.`));
+    return;
+  }
+  stores.sort(byLocationThenDistance);
+  const approximate = stores.filter((s) => s.precision === "city").length;
+  const summary = h("div", { class: "small muted" },
+    `${stores.length} stores within ${place.radius} km`
+    + (approximate ? ` · ${approximate} with an approximate location (≈), listed last` : "")
+    + " · Add products to your basket to see where it is cheapest.");
+  const entries = stores.map((store) => ({
+    store, card: plainStoreCard(store),
+    popup: escapeHtml(storeLabel(store)),
+  }));
+  showStores(place, loading, summary, entries);
+}
+
 async function renderNearby(place, basket, results) {
   const loading = h("div", { class: "card empty" }, "Pricing your basket in nearby stores…");
   results.append(loading);
   let data;
   try {
-    const res = await fetch("/api/basket/nearby", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ item_codes: basket.map((i) => i.item_code), latitude: place.lat, longitude: place.lon, radius_km: place.radius }),
-    });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `The server answered ${res.status}`);
-    data = await res.json();
+    data = await postJson("/api/basket/nearby",
+      { item_codes: basket.map((i) => i.item_code), latitude: place.lat, longitude: place.lon, radius_km: place.radius });
   } catch (e) { loading.replaceWith(h("div", { class: "card empty" }, e.message)); return; }
 
   if (!data.stores.length) {
@@ -345,11 +373,29 @@ async function renderNearby(place, basket, results) {
     `${data.stores.length} stores within ${place.radius} km · ${complete} sell the whole basket`
     + (data.split_total != null ? ` · ${price(data.split_total)} if you bought each item where it is cheapest` : "")
     + (data.unavailable.length ? ` · ${data.unavailable.length} item(s) sold nowhere nearby` : ""));
+  const entries = data.stores.map((s, i) => ({
+    store: s.store,
+    card: storeCard(s, i === 0 && s.complete, names),
+    big: s === best && best.complete,
+    faded: !s.complete,
+    popup: `<b>${price(s.total)}</b> ${s.complete ? "" : `(missing ${s.missing.length})`}<br>${escapeHtml(storeLabel(s.store))}`,
+  }));
+  showStores(place, loading, summary, entries);
+}
 
+const MAX_CARDS = 40;
+
+// The map and the list of store cards, linked both ways. Stores placed at the same point
+// (their town's centre) share one marker that says how many they are.
+async function showStores(place, loading, summary, entries) {
   const mapBox = h("div", { class: "map card" });
-  const cards = data.stores.slice(0, 25).map((s, i) => storeCard(s, i === 0 && s.complete, names));
+  const shown = entries.slice(0, MAX_CARDS);
+  const more = entries.length - shown.length;
   loading.replaceWith(summary, h("div", { class: "nearby-grid" },
-    h("div", { class: "map-wrap" }, mapBox), h("div", { class: "stack store-list" }, ...cards)));
+    h("div", { class: "map-wrap" }, mapBox),
+    h("div", { class: "stack store-list" }, ...shown.map((e) => e.card),
+      more > 0 ? h("div", { class: "small muted" }, `…and ${more} more on the map.`) : null)));
+  const highlight = (card) => shown.forEach((e) => e.card.classList.toggle("selected", e.card === card));
 
   try {
     const L = await loadLeaflet();
@@ -361,21 +407,44 @@ async function renderNearby(place, basket, results) {
     const circle = L.circle([place.lat, place.lon], { radius: place.radius * 1000, color: cssColor("--accent"), weight: 1, fillOpacity: 0.04 }).addTo(map);
     L.circleMarker([place.lat, place.lon], { radius: 6, color: "#fff", weight: 2, fillColor: cssColor("--accent"), fillOpacity: 1 })
       .addTo(map).bindTooltip(place.label);
-    data.stores.slice(0, 25).forEach((s, i) => {
-      const marker = L.circleMarker([s.store.latitude, s.store.longitude], {
-        radius: s === best && best.complete ? 10 : 7, color: "#fff", weight: 2,
-        fillColor: chainHex(s.store.chain), fillOpacity: s.complete ? 1 : 0.45,
-      }).addTo(map).bindPopup(`<b>${price(s.total)}</b> ${s.complete ? "" : `(missing ${s.missing.length})`}<br>${escapeHtml(storeLabel(s.store))}`);
-      marker.on("click", () => { cards[i].scrollIntoView({ behavior: "smooth", block: "nearest" }); highlight(cards[i]); });
-      cards[i].addEventListener("click", () => { map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14)); marker.openPopup(); highlight(cards[i]); });
-    });
+
+    const groups = new Map();  // "lat,lon" -> entries at exactly that point
+    for (const e of entries) {
+      const key = `${e.store.latitude},${e.store.longitude}`;
+      groups.set(key, [...(groups.get(key) ?? []), e]);
+    }
+    for (const group of groups.values()) {
+      const [first] = group;
+      const many = group.length > 1;
+      const marker = (many
+        ? L.marker([first.store.latitude, first.store.longitude], {
+            icon: L.divIcon({ className: "store-count", html: `<span>${group.length}</span>`, iconSize: [26, 26] }) })
+        : L.circleMarker([first.store.latitude, first.store.longitude], {
+            radius: first.big ? 10 : 7, color: "#fff", weight: 2,
+            fillColor: chainHex(first.store.chain), fillOpacity: first.faded ? 0.45 : 1 }))
+        .addTo(map)
+        .bindPopup(many
+          ? `<b>${group.length} stores${first.store.precision === "city" ? " — approximate location (town centre)" : ""}</b><br>`
+            + group.slice(0, 12).map((e) => e.popup).join("<br>") + (group.length > 12 ? "<br>…" : "")
+          : first.popup);
+      for (const e of group) {
+        if (!shown.includes(e)) continue;
+        e.card.addEventListener("click", () => { map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14)); marker.openPopup(); highlight(e.card); });
+      }
+      marker.on("click", () => {
+        const card = group.find((e) => shown.includes(e))?.card;
+        if (card) { card.scrollIntoView({ behavior: "smooth", block: "nearest" }); highlight(card); }
+      });
+    }
     // The box got its final size after the map was created: measure again, then frame the radius.
     setTimeout(() => { map.invalidateSize(); map.fitBounds(circle.getBounds(), { animate: false }); }, 0);
   } catch (e) { mapBox.replaceChildren(h("div", { class: "empty" }, e.message)); }
+}
 
-  function highlight(card) {
-    cards.forEach((c) => c.classList.toggle("selected", c === card));
-  }
+function plainStoreCard(store) {
+  return h("div", { class: "card store-card", tabindex: 0 },
+    h("div", { class: "title store-name" }, chainDot(store), h("span", { dir: "auto" }, storeLabel(store))),
+    h("div", { class: "small muted" }, km(store), store.precision === "city" ? " (approximate location)" : ""));
 }
 
 function storeCard(s, isBest, names) {

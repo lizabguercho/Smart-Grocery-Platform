@@ -6,8 +6,10 @@ ranking rules are easy to test:
 1. Stores that sell every item in the basket come first, cheapest total first.
 2. Then stores missing some items: fewest missing first, then cheapest total
    of what they do sell.
-3. Ties go to the nearer store, then to the lower (chain_id, store_id), so the
-   order never depends on how the database happened to return rows.
+3. Ties go to a store whose location is precise (an address or street, not
+   just its town's centre, which would always look nearest), then to the
+   nearer store, then to the lower (chain_id, store_id), so the order never
+   depends on how the database happened to return rows.
 
 `split_total` is the sum of each item's lowest price among the nearby stores:
 what the basket would cost if you bought every item where it is cheapest.
@@ -21,6 +23,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 StoreKey = tuple[int, int]  # (chain_id, store_id)
+APPROXIMATE = "city"  # placed at its town's centre (grocery.store_locations.precision)
 
 
 @dataclass(frozen=True)
@@ -120,7 +123,9 @@ def price_basket(
         missing = tuple(code for code in wanted if code not in store_prices)
         baskets.append(StoreBasket(store=store, prices=store_prices, missing=missing))
 
-    baskets.sort(key=lambda b: (len(b.missing), b.total, b.store.distance_km, b.store.key))
+    baskets.sort(key=lambda b: (
+        len(b.missing), b.total, b.store.precision == APPROXIMATE, b.store.distance_km, b.store.key,
+    ))
 
     cheapest: dict[int, Decimal] = {}
     for basket in baskets:
