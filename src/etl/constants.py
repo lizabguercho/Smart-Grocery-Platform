@@ -29,3 +29,7 @@ MISSING_LOCAL_FILES_MESSAGE = (
 SNAPSHOT_SELECTION_MESSAGE = (
     "Latest date {latest_date}: selected {count} store snapshot(s)."
 )
+NO_FILES_PUBLISHED_MESSAGE = (
+    "{chain}: the site lists no {file_label} files yet. It lists only today's "
+    "files and may publish them later in the morning; nothing was loaded."
+)

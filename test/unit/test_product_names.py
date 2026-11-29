@@ -3,11 +3,13 @@ from datetime import date
 import pytest
 
 from src.data_extraction.data_extraction_config import (
+    CARREFOUR_CHAIN_ID,
     KESHET_TEAMIM_CHAIN_ID,
     MAHSANEI_HASHUK_CHAIN_ID,
     OSHER_AD_CHAIN_ID,
     RAMI_LEVY_CHAIN_ID,
     SHUFERSAL_CHAIN_ID,
+    SUPER_BAREKET_CHAIN_ID,
     TIV_TAAM_CHAIN_ID,
     VICTORY_CHAIN_ID,
     YOCHANANOF_CHAIN_ID,
@@ -144,7 +146,7 @@ def test_conflict_skips_capped_rami_levy_name_even_when_longest() -> None:
 
 @pytest.mark.parametrize(
     "chain_id",
-    [OSHER_AD_CHAIN_ID, KESHET_TEAMIM_CHAIN_ID, YOCHANANOF_CHAIN_ID],
+    [OSHER_AD_CHAIN_ID, KESHET_TEAMIM_CHAIN_ID, YOCHANANOF_CHAIN_ID, CARREFOUR_CHAIN_ID],
 )
 def test_new_chains_cut_names_at_20_characters(chain_id: str) -> None:
     cut = "לקקנים בטעם פירות מי"  # real Osher Ad name, cut at 20
@@ -158,3 +160,11 @@ def test_new_chains_cut_names_at_20_characters(chain_id: str) -> None:
 def test_tiv_taam_and_mahsanei_hashuk_have_no_cap(chain_id: str) -> None:
     assert not is_capped(name(chain_id, "x" * 20))
     assert not is_capped(name(chain_id, "x" * 24))
+
+
+def test_super_bareket_24_character_names_count_as_cut() -> None:
+    cut = "נקניק תה טירת צבי מעדניה"  # real Super Bareket name, 24 characters
+    assert len(cut) == 24
+
+    assert is_capped(name(SUPER_BAREKET_CHAIN_ID, cut))
+    assert not is_capped(name(SUPER_BAREKET_CHAIN_ID, cut[:20]))

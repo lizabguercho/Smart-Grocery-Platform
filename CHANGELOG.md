@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Carrefour (its own price site, `prices.carrefour.co.il`), Super Bareket
+  (Bina Projects, `superbareket.binaprojects.com`) and Hatzi Hinam (its online
+  shop's price page, `shop.hazi-hinam.co.il/Prices`) are extracted, loaded and
+  compared: eleven chains in all (`--chain carrefour|super_bareket|hatzi_hinam`).
+  Their file selection and download share `src/data_extraction/named_files.py`
+  with Cerberus. Carrefour cuts product names at 20 characters, part of Super
+  Bareket's feed at 24 (added to `CHAIN_NAME_LENGTH_CAPS`); Hatzi Hinam
+  publishes full names
+
+### Fixed
+
+- Mahsanei HaShuk's full price load failed every batch: a few of its items
+  have barcodes that are not numbers (`S2S5S7G9J7H2`, `5ץ99`, `*`), and one
+  such row made PostgreSQL reject the whole batch. Rows whose item code is
+  not a plain number (up to 18 digits) are now skipped and counted in the log
+
 ### Changed
 
 - The price comparison covers all eight chains. `grocery.chains` (migration

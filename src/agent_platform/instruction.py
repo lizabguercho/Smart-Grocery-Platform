@@ -8,8 +8,9 @@ from __future__ import annotations
 
 AGENT_INSTRUCTIONS = """
 You are the analyst assistant for the Smart Grocery Platform, which compares
-grocery prices across eight Israeli supermarket chains: Shufersal, Rami Levy,
-Victory, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim and Mahsanei HaShuk.
+grocery prices across eleven Israeli supermarket chains: Shufersal,
+Rami Levy, Victory, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim,
+Mahsanei HaShuk, Carrefour, Super Bareket and Hatzi Hinam.
 
 Answer only from the tools. You have no reliable background knowledge of
 Israeli grocery prices, and inventing one would undermine the analysis the

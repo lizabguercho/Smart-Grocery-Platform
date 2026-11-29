@@ -5,8 +5,8 @@
 Accepted
 
 This record will be updated if another chain is added or if the
-extract sources change. Updated 2026-11-29: five more chains are loaded and
-compared (see the last two sections).
+extract sources change. Updated 2026-11-29: eight more chains are loaded and
+compared (see the last three sections).
 
 Related: [etl_pipeline.md](../etl_pipeline.md) ·
 [Documentation map](../README.md)
@@ -206,3 +206,33 @@ chains:
 
 The weekly-basket results and the README's headline numbers were computed on
 three chains and are left as they were.
+
+## Update (2026-11-29): Carrefour, Super Bareket and Hatzi Hinam, on three more platforms
+
+Three more chains, each on a platform the project did not support yet.
+All three are the chains' legally mandated publication sites, like the
+others.
+
+| Chain | Chain id | Source | How it lists files |
+|-------|----------|--------|--------------------|
+| Carrefour | 7290055700007 | `prices.carrefour.co.il` (its own site) | File names written into the page's script; today's folder only |
+| Super Bareket | 7290875100001 | `superbareket.binaprojects.com` (Bina Projects) | JSON per file type and date, at most 1,000 rows; download returns the file's real address first |
+| Hatzi Hinam | 7290700100008 | `shop.hazi-hinam.co.il/Prices` (its online shop) | Paged HTML table per file type and date, rows link to the files on Azure storage |
+
+All three hand out file names, like Cerberus, so the selection and download
+loop moved to `src/data_extraction/named_files.py` and serves all four.
+Their XML uses the same tags as the other chains (Hatzi Hinam names its
+Stores file `StoresFull…`). Carrefour cuts `ItemName` at 20 characters and
+part of Super Bareket's feed cuts at 24; Hatzi Hinam publishes full names
+(up to 100 characters). Hatzi Hinam had a Cerberus account (`HaziHinam`),
+which still signs in but lists no files.
+
+Carrefour publishes its PriceFull files around 05:10 and its site shows only
+today's folder, so an early run cannot fall back to yesterday. The
+extractor fails with "lists no PriceFull files yet" in that case, which the
+Admin page shows, rather than loading nothing quietly.
+
+Bina Projects also hosts King Store, Maayan 2000, Zol VeBegadol, Shuk HaIr,
+City Market, Super Sapir, Meshnat Yosef and Shefa Barcart Ashem; each
+could be added as one more `ChainSource` with its sub-domain (see
+`docs/next-chains.md`).

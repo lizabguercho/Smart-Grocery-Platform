@@ -10,6 +10,9 @@ class Chain(str, Enum):
     TIV_TAAM = "tiv_taam"
     KESHET_TEAMIM = "keshet_teamim"
     MAHSANEI_HASHUK = "mahsanei_hashuk"
+    CARREFOUR = "carrefour"
+    SUPER_BAREKET = "super_bareket"
+    HATZI_HINAM = "hatzi_hinam"
 
 
 class ExtractType(str, Enum):

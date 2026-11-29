@@ -43,6 +43,7 @@ docs/README.md                     this map
         │
         ├── getting-started.md     how to set up a machine
         ├── project-roadmap.md     scope, findings, and method limits
+        ├── next-chains.md         next steps: more Bina chains, follow-ups
         │
         ├── etl_pipeline.md        ETL architecture (source of truth)
         ├── etl-process-flow.md    file-by-file walk of one run
@@ -85,6 +86,7 @@ than silently changing the original decision.
 |---|---|
 | To clone, install, connect, and run ETL | [getting-started.md](getting-started.md) |
 | To see scope, findings, and limits | [project-roadmap.md](project-roadmap.md) |
+| To see which chains come next, and how | [next-chains.md](next-chains.md) |
 | To understand extract → parse → load | [etl_pipeline.md](etl_pipeline.md) |
 | To follow one command through the files | [etl-process-flow.md](etl-process-flow.md) |
 | To understand local vs remote databases | [remote_database_architecture.md](remote_database_architecture.md) |
@@ -117,6 +119,12 @@ contributor role.
 Public project overview: pipeline, headline results (catalog, basket,
 classifier), publishing rules for the three-chain extract, and
 documented limits.
+
+### [next-chains.md](next-chains.md)
+
+Next steps after the eleven-chain release: checking the first production
+runs, the other Bina Projects chains, the scheduled tasks on the server,
+and the remaining three-column follow-ups.
 
 ### [etl_pipeline.md](etl_pipeline.md)
 

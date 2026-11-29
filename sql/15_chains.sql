@@ -30,7 +30,10 @@ INSERT INTO grocery.chains (chain_id, slug, display_name, sort_order) VALUES
     (7290103152017, 'osher_ad', 'Osher Ad', 5),
     (7290873255550, 'tiv_taam', 'Tiv Taam', 6),
     (7290785400000, 'keshet_teamim', 'Keshet Teamim', 7),
-    (7290661400001, 'mahsanei_hashuk', 'Mahsanei HaShuk', 8)
+    (7290661400001, 'mahsanei_hashuk', 'Mahsanei HaShuk', 8),
+    (7290055700007, 'carrefour', 'Carrefour', 9),
+    (7290875100001, 'super_bareket', 'Super Bareket', 10),
+    (7290700100008, 'hatzi_hinam', 'Hatzi Hinam', 11)
 ON CONFLICT (chain_id) DO UPDATE SET
     slug = EXCLUDED.slug,
     display_name = EXCLUDED.display_name,
