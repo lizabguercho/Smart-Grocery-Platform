@@ -29,6 +29,7 @@ class ErrorCode(str, Enum):
 
     INVALID_REQUEST = "invalid_request"
     CONVERSATION_NOT_FOUND = "conversation_not_found"
+    PRODUCT_NOT_FOUND = "product_not_found"
     RATE_LIMITED = "rate_limited"
     USAGE_LIMIT_EXCEEDED = "usage_limit_exceeded"
     MODEL_UNAVAILABLE = "model_unavailable"
@@ -82,6 +83,13 @@ class ConversationNotFoundError(ChatServiceError):
     """The requested conversation id is unknown to the conversation store."""
 
     code = ErrorCode.CONVERSATION_NOT_FOUND
+    http_status = HTTP_NOT_FOUND
+
+
+class ProductNotFoundError(ChatServiceError):
+    """No product with this barcode is in the chains' price files."""
+
+    code = ErrorCode.PRODUCT_NOT_FOUND
     http_status = HTTP_NOT_FOUND
 
 

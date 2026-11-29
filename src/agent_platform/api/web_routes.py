@@ -17,6 +17,7 @@ from fastapi import APIRouter, FastAPI, Query, Request
 from fastapi import Path as PathParam
 from fastapi.staticfiles import StaticFiles
 
+from src.agent_platform.errors import ProductNotFoundError
 from src.agent_platform.grocery.chains import CHAIN_PROFILES, profile_for_chain_id
 from src.agent_platform.grocery.nearby import (
     APPROXIMATE,
@@ -33,6 +34,7 @@ from src.agent_platform.grocery.queries import (
     LAST_REFRESH_SQL,
     NEARBY_ITEM_PRICES_SQL,
     NEARBY_STORES_SQL,
+    PRODUCT_BY_CODE_SQL,
     PRODUCT_NAMES_SQL,
     SEARCH_PRODUCTS_WITH_PRICES_SQL,
 )
@@ -45,6 +47,10 @@ CHAINS_PATH = "/api/chains"
 STORES_PATH = "/api/stores"
 NEARBY_STORES_PATH = "/api/stores/nearby"
 PRODUCT_STORES_PATH = "/api/products/{item_code}/stores"
+PRODUCT_BY_BARCODE_PATH = "/api/products/barcode/{code}"
+# EAN-8 up to GTIN-14; UPC-E (6 digits) too. item_code is a bigint, so leading zeros are dropped.
+BARCODE_PATTERN = r"^\d{6,14}$"
+NOT_FOUND_MESSAGE = "Barcode {code} is not in the chains' price files."
 BASKET_NEARBY_PATH = "/api/basket/nearby"
 
 MIN_QUERY_LENGTH = 2
@@ -234,6 +240,29 @@ class BasketNearby(pydantic.BaseModel):
     unavailable: list[int]
 
 
+def _product_prices(row) -> ProductPrices:
+    """A row of SEARCH_PRODUCTS_WITH_PRICES_SQL or PRODUCT_BY_CODE_SQL as the web app's product."""
+
+    return ProductPrices(
+        item_code=row[0],
+        item_name=row[1],
+        item_name_en=row[2],
+        manufacture_name=row[3],
+        best_price=_number(row[4]),
+        prices=[
+            ChainPriceOut(chain=_slug(chain_id), price=float(value))
+            for chain_id, value in (row[5] or [])
+            if value is not None
+        ],
+    )
+
+
+def _barcode_number(text: str) -> str:
+    """A barcode as the database stores it: digits without leading zeros ("0001" -> "1")."""
+
+    return text.lstrip("0") or "0"
+
+
 def _number(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
 
@@ -306,24 +335,22 @@ def build_web_router() -> APIRouter:
 
         term = q.strip()
         pattern = f"%{term}%"
+        code = _barcode_number(term) if term.isdigit() else term
         rows = await request.app.state.platform.database.fetch_all(
-            SEARCH_PRODUCTS_WITH_PRICES_SQL, (pattern, pattern, term, limit)
+            SEARCH_PRODUCTS_WITH_PRICES_SQL, (pattern, pattern, code, limit)
         )
-        return [
-            ProductPrices(
-                item_code=row[0],
-                item_name=row[1],
-                item_name_en=row[2],
-                manufacture_name=row[3],
-                best_price=_number(row[4]),
-                prices=[
-                    ChainPriceOut(chain=_slug(chain_id), price=float(value))
-                    for chain_id, value in (row[5] or [])
-                    if value is not None
-                ],
-            )
-            for row in rows
-        ]
+        return [_product_prices(row) for row in rows]
+
+    @router.get(PRODUCT_BY_BARCODE_PATH, response_model=ProductPrices)
+    async def product_by_barcode(
+        request: Request, code: str = PathParam(pattern=BARCODE_PATTERN)
+    ) -> ProductPrices:
+        """The product with this barcode (as scanned: leading zeros allowed), or 404."""
+
+        row = await request.app.state.platform.database.fetch_one(PRODUCT_BY_CODE_SQL, (int(code),))
+        if row is None:
+            raise ProductNotFoundError(NOT_FOUND_MESSAGE.format(code=code))
+        return _product_prices(row)
 
     async def nearby_stores_and_prices(
         request: Request, item_codes: list[int], latitude: float, longitude: float, radius_km: float

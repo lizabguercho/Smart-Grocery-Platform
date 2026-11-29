@@ -1,11 +1,12 @@
 // Smart Grocery web app: three pages behind hash routes, plain ES modules, no build step (like Ezri).
 //   #/         Overview: database size, how often each chain is cheapest, when prices were loaded
-//   #/compare  Search a product, see its price in each chain, add it to the basket
+//   #/compare  Search a product (or scan its barcode), see its price in each chain, add it to the basket
 //   #/nearby   The basket priced in every store around you, ranked, on a map
 //   #/chat     The assistant (the chat service's /chat/stream)
 //   #/admin    Database health and data refreshes, live (admin.js)
 
 import { adminPage, stopAdmin } from "./admin.js";
+import { isStoreLabel, openScanner } from "./scanner.js";
 
 const app = document.getElementById("app");
 // Chains come from the server (/api/chains), in display order. Each slug has a colour in styles.css.
@@ -134,7 +135,7 @@ function comparePage() {
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Compare prices"),
       h("div", { class: "sub muted" }, "Median store price in each chain. ✓ marks the cheapest. Add products to your basket, then see ",
         h("a", { href: "#/nearby" }, "where it is cheapest near you"), "."))),
-    h("div", { class: "search-bar" }, h("span", { "aria-hidden": "true" }, "🔎"), input), results);
+    h("div", { class: "search-bar" }, h("span", { "aria-hidden": "true" }, "🔎"), input, scanButton()), results);
   if (lastSearch) run(); else results.replaceChildren(h("div", { class: "card empty" }, "Try “חלב”, “Coca Cola” or a barcode."));
   input.focus();
 }
@@ -344,7 +345,8 @@ function nearbyPage() {
 function basketCard(basket) {
   return h("div", { class: "card" },
     h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, `Basket (${basket.length})`),
-      basket.length ? h("button", { onclick: () => { setBasket([]); nearbyPage(); } }, "Empty") : null),
+      h("div", { class: "row" }, scanButton(),
+        basket.length ? h("button", { onclick: () => { setBasket([]); nearbyPage(); } }, "Empty") : null)),
     basket.length
       ? h("ul", { class: "basket-list" }, ...basket.map((item) => h("li", {},
           h("span", { dir: "auto" }, item.item_name || item.item_code,
@@ -352,7 +354,75 @@ function basketCard(basket) {
           h("button", { class: "small-btn", "aria-label": "Remove", onclick: () => {
             setBasket(getBasket().filter((i) => i.item_code !== item.item_code)); nearbyPage();
           } }, "✕"))))
-      : h("p", { class: "muted" }, "Search products on ", h("a", { href: "#/compare" }, "Compare prices"), " and tap “+ Basket”."));
+      : h("p", { class: "muted" }, "Scan a barcode, or search products on ", h("a", { href: "#/compare" }, "Compare prices"),
+          " and tap “+ Basket”."));
+}
+
+// ---------------------------------------------------------------- scan
+function scanButton() {
+  return h("button", { class: "scan-btn", title: "Scan a barcode with the camera", onclick: startScan }, "📷 Scan");
+}
+
+function startScan() {
+  const scanner = openScanner({ onCode: showScanResult });
+  // Back on the page: show the basket as it is now (scans may have added to it).
+  scanner.onClose = () => route();
+}
+
+// What the scanner found, shown under the camera: the product, its prices, and what to do next.
+async function showScanResult(code, scanner) {
+  const next = h("button", { class: "primary", onclick: () => scanner.resume() }, "Scan next");
+  const done = h("button", { onclick: () => scanner.close() }, "Done");
+  const actions = (...buttons) => h("div", { class: "row scan-buttons" }, ...buttons);
+  if (isStoreLabel(code)) {
+    scanner.showSheet(h("div", {}, h("div", { class: "title" }, "A store's own label"),
+      h("p", { class: "muted small" }, `${code} is printed by the store for something weighed or packed there, `
+        + "so it isn't in the chains' price files. Scan the product's own barcode, or search it by name."),
+      actions(next, done)));
+    return;
+  }
+  scanner.showSheet(h("div", { class: "muted" }, `Looking up ${code}…`));
+  let product;
+  try {
+    const res = await fetch(`/api/products/barcode/${code}`);
+    if (res.status === 404) {
+      scanner.showSheet(h("div", {}, h("div", { class: "title" }, "Not found"),
+        h("p", { class: "muted small" }, `Barcode ${code} is not in the price files of the chains we follow.`),
+        actions(next, done)));
+      return;
+    }
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `The server answered ${res.status}`);
+    product = await res.json();
+  } catch (e) {
+    scanner.showSheet(h("div", {}, h("p", { class: "muted" }, e.message), actions(next, done)));
+    return;
+  }
+
+  const chains = await loadChains().catch(() => []);
+  const chainName = (slug) => chains.find((c) => c.slug === slug)?.name ?? slug;
+  const prices = [...product.prices].sort((a, b) => a.price - b.price);
+  const nearby = h("div", { class: "scan-nearby small muted" });
+  scanner.showSheet(h("div", {},
+    h("div", { class: "title", dir: "auto" }, product.item_name || product.item_code),
+    h("div", { class: "small muted", dir: "auto" }, [product.item_name_en, product.manufacture_name].filter(Boolean).join(" · ")),
+    prices.length
+      ? h("div", { class: "scan-prices" }, ...prices.map((p) => h("span", { class: p.price === product.best_price ? "pill offer" : "pill" },
+          h("i", { class: "chain-dot", style: `background:${chainColor(p.chain)}` }), ` ${chainName(p.chain)} ${price(p.price)}`)))
+      : h("div", { class: "small muted" }, "Sold by one chain only: no comparison."),
+    nearby,
+    actions(basketButton(product), next, done)));
+
+  const place = getPlace();
+  if (!place) { nearby.textContent = "Set your location on Nearby to see the stores around you."; return; }
+  try {
+    const q = new URLSearchParams({ lat: place.lat, lon: place.lon, radius_km: place.radius });
+    const data = await getJson(`/api/products/${product.item_code}/stores?${q}`);
+    const stores = data.stores.filter((s) => isVisible(s.store)).slice(0, 3);
+    nearby.replaceChildren(stores.length
+      ? h("div", {}, `Cheapest within ${fmtRadius(place.radius)}:`, ...stores.map((s) => h("div", { class: "store-price" },
+          chainDot(s.store), h("span", { dir: "auto" }, storeLabel(s.store)), h("span", {}, km(s.store)), h("b", {}, price(s.price)))))
+      : `No store within ${fmtRadius(place.radius)} lists it.`);
+  } catch { nearby.textContent = ""; }
 }
 
 async function postJson(url, body) {
