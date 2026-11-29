@@ -6,6 +6,9 @@ Every schema file is idempotent (IF NOT EXISTS / OR REPLACE), so this runs on
 every deployment: the home server's `migrate` service runs it before the app
 starts, which is how a new image brings its schema changes with it.
 
+After the schema, data/reference/store_locations.csv is loaded into
+grocery.store_locations (src/database_loader/store_locations.py).
+
 Connects with the DB_* settings (the owner of the database). The read-only
 role is created only when GROCERY_READER_USER and GROCERY_READER_PASSWORD are
 set; the chat service connects as that role through REMOTE_DB_*.
@@ -20,6 +23,7 @@ from pathlib import Path
 from psycopg import sql
 
 from src.database_loader.connection import get_connection
+from src.database_loader.store_locations import load_store_locations
 
 LOGGER = logging.getLogger(__name__)
 
@@ -39,6 +43,7 @@ SCHEMA_FILES = (
     "14_product_external_data.sql",
     "15_chains.sql",
     "16_monitoring.sql",
+    "17_store_locations.sql",
 )
 
 SCHEMA_NAME = "grocery"
@@ -103,6 +108,7 @@ def main() -> None:
     with get_connection() as connection:
         connection.autocommit = True
         apply_schema(connection)
+        load_store_locations(connection)
         user = os.getenv(READER_USER_ENV, "").strip()
         password = os.getenv(READER_PASSWORD_ENV, "")
         if user and password:

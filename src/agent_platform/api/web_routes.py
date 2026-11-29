@@ -9,17 +9,30 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from enum import IntEnum
 from pathlib import Path
 
 import pydantic
 from fastapi import APIRouter, FastAPI, Query, Request
+from fastapi import Path as PathParam
 from fastapi.staticfiles import StaticFiles
 
 from src.agent_platform.grocery.chains import CHAIN_PROFILES, profile_for_chain_id
+from src.agent_platform.grocery.nearby import (
+    ItemPrice,
+    NearbyStore,
+    StoreBasket,
+    price_basket,
+    unique_in_order,
+)
 from src.agent_platform.grocery.queries import (
+    ALL_STORES_SQL,
     CHEAPEST_CHAIN_SUMMARY_SQL,
     DATABASE_OVERVIEW_SQL,
     LAST_REFRESH_SQL,
+    NEARBY_ITEM_PRICES_SQL,
+    NEARBY_STORES_SQL,
+    PRODUCT_NAMES_SQL,
     SEARCH_PRODUCTS_WITH_PRICES_SQL,
 )
 from src.agent_platform.grocery.records import MANY_CHAINS_THRESHOLD
@@ -28,6 +41,10 @@ WEB_DIRECTORY = Path(__file__).resolve().parents[3] / "web"
 OVERVIEW_PATH = "/api/overview"
 PRODUCTS_PATH = "/api/products"
 CHAINS_PATH = "/api/chains"
+STORES_PATH = "/api/stores"
+NEARBY_STORES_PATH = "/api/stores/nearby"
+PRODUCT_STORES_PATH = "/api/products/{item_code}/stores"
+BASKET_NEARBY_PATH = "/api/basket/nearby"
 
 MIN_QUERY_LENGTH = 2
 MAX_QUERY_LENGTH = 80
@@ -43,6 +60,20 @@ class ChainInfo(pydantic.BaseModel):
 
     slug: str
     name: str
+
+
+# Nearby search: the radius is a filter, chosen from these (km).
+class RadiusKm(IntEnum):
+    KM_5 = 5
+    KM_10 = 10
+    KM_15 = 15
+    KM_30 = 30
+
+
+DEFAULT_RADIUS_KM = RadiusKm.KM_10
+MAX_BASKET_ITEMS = 100
+# A store's price counts only if published within this many days of the newest load.
+FRESH_PRICE_DAYS = 3
 
 
 class ChainWins(pydantic.BaseModel):
@@ -102,8 +133,116 @@ def _name(chain_id: int) -> str:
     return profile.display_name if profile else str(chain_id)
 
 
+class StoreInfo(pydantic.BaseModel):
+    """A store as the chain's Stores file describes it, and its location if geocoded."""
+
+    chain_id: int
+    store_id: int
+    chain_name: str | None
+    sub_chain_name: str | None
+    store_name: str | None
+    address: str | None
+    city: str | None
+    zip_code: str | None
+    latitude: float | None
+    longitude: float | None
+    precision: str | None
+
+
+class NearbyStoreOut(pydantic.BaseModel):
+    """A store within the radius. precision: how exact the location is (address/street/city).
+
+    `chain` is the chain's slug (it keys colours in the web app), `chain_label` its display name.
+    """
+
+    chain_id: int
+    chain: str
+    chain_label: str
+    store_id: int
+    chain_name: str | None
+    sub_chain_name: str | None
+    store_name: str | None
+    address: str | None
+    city: str | None
+    latitude: float
+    longitude: float
+    precision: str
+    distance_km: float
+
+
+class StorePrice(pydantic.BaseModel):
+    """One product's current price in one nearby store."""
+
+    store: NearbyStoreOut
+    price: float
+
+
+class ProductNearby(pydantic.BaseModel):
+    """One product's price in every nearby store that sells it, cheapest first."""
+
+    item_code: int
+    item_name: str | None
+    item_name_en: str | None
+    stores: list[StorePrice]
+
+
+class BasketRequest(pydantic.BaseModel):
+    item_codes: list[int] = pydantic.Field(min_length=1, max_length=MAX_BASKET_ITEMS)
+    latitude: float = pydantic.Field(ge=-90, le=90)
+    longitude: float = pydantic.Field(ge=-180, le=180)
+    radius_km: RadiusKm = DEFAULT_RADIUS_KM
+
+
+class BasketItemPrice(pydantic.BaseModel):
+    item_code: int
+    price: float
+
+
+class StoreBasketOut(pydantic.BaseModel):
+    """The basket in one store: total of what it sells, and what it lacks."""
+
+    store: NearbyStoreOut
+    total: float
+    items_found: int
+    complete: bool
+    missing: list[int]
+    prices: list[BasketItemPrice]
+
+
+class BasketItem(pydantic.BaseModel):
+    item_code: int
+    item_name: str | None
+    item_name_en: str | None
+    manufacture_name: str | None
+
+
+class BasketNearby(pydantic.BaseModel):
+    """Stores in range ranked by basket price (complete baskets first)."""
+
+    radius_km: int
+    items: list[BasketItem]
+    stores: list[StoreBasketOut]
+    split_total: float | None
+    unavailable: list[int]
+
+
 def _number(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
+
+
+def _store_out(store: NearbyStore) -> NearbyStoreOut:
+    return NearbyStoreOut(**store.__dict__, chain=_slug(store.chain_id), chain_label=_name(store.chain_id))
+
+
+def _basket_out(basket: StoreBasket) -> StoreBasketOut:
+    return StoreBasketOut(
+        store=_store_out(basket.store),
+        total=float(basket.total),
+        items_found=len(basket.prices),
+        complete=basket.complete,
+        missing=list(basket.missing),
+        prices=[BasketItemPrice(item_code=code, price=float(price)) for code, price in basket.prices.items()],
+    )
 
 
 def build_web_router() -> APIRouter:
@@ -177,6 +316,95 @@ def build_web_router() -> APIRouter:
             )
             for row in rows
         ]
+
+    async def nearby_stores_and_prices(
+        request: Request, item_codes: list[int], latitude: float, longitude: float, radius_km: int
+    ) -> tuple[list[NearbyStore], list[ItemPrice]]:
+        database = request.app.state.platform.database
+        here = (latitude, longitude, int(radius_km))
+        store_rows = await database.fetch_all(NEARBY_STORES_SQL, here)
+        stores = [NearbyStore.from_row(row) for row in store_rows]
+        if not stores:
+            return [], []
+        price_rows = await database.fetch_all(NEARBY_ITEM_PRICES_SQL, (*here, item_codes, FRESH_PRICE_DAYS))
+        return stores, [ItemPrice.from_row(row) for row in price_rows]
+
+    @router.get(STORES_PATH, response_model=list[StoreInfo])
+    async def all_stores(request: Request) -> list[StoreInfo]:
+        """Every store, with its location when it has been geocoded."""
+
+        rows = await request.app.state.platform.database.fetch_all(ALL_STORES_SQL)
+        return [
+            StoreInfo(
+                chain_id=row[0], store_id=row[1], chain_name=row[2], sub_chain_name=row[3],
+                store_name=row[4], address=row[5], city=row[6], zip_code=row[7],
+                latitude=row[8], longitude=row[9], precision=row[10],
+            )
+            for row in rows
+        ]
+
+    @router.get(NEARBY_STORES_PATH, response_model=list[NearbyStoreOut])
+    async def nearby_stores(
+        request: Request,
+        lat: float = Query(ge=-90, le=90),
+        lon: float = Query(ge=-180, le=180),
+        radius_km: RadiusKm = DEFAULT_RADIUS_KM,
+    ) -> list[NearbyStoreOut]:
+        """Stores within `radius_km` of (lat, lon), nearest first."""
+
+        rows = await request.app.state.platform.database.fetch_all(NEARBY_STORES_SQL, (lat, lon, int(radius_km)))
+        return [_store_out(NearbyStore.from_row(row)) for row in rows]
+
+    @router.get(PRODUCT_STORES_PATH, response_model=ProductNearby)
+    async def product_nearby(
+        request: Request,
+        item_code: int = PathParam(ge=1),
+        lat: float = Query(ge=-90, le=90),
+        lon: float = Query(ge=-180, le=180),
+        radius_km: RadiusKm = DEFAULT_RADIUS_KM,
+    ) -> ProductNearby:
+        """One product's current price in each nearby store, cheapest first, then nearest."""
+
+        stores, prices = await nearby_stores_and_prices(request, [item_code], lat, lon, radius_km)
+        by_key = {store.key: store for store in stores}
+        found = sorted(
+            (p for p in prices if p.item_code == item_code and p.store_key in by_key),
+            key=lambda p: (p.price, by_key[p.store_key].distance_km, p.store_key),
+        )
+        name = await request.app.state.platform.database.fetch_one(PRODUCT_NAMES_SQL, ([item_code],))
+        return ProductNearby(
+            item_code=item_code,
+            item_name=name[1] if name else None,
+            item_name_en=name[2] if name else None,
+            stores=[StorePrice(store=_store_out(by_key[p.store_key]), price=float(p.price)) for p in found],
+        )
+
+    @router.post(BASKET_NEARBY_PATH, response_model=BasketNearby)
+    async def basket_nearby(request: Request, basket: BasketRequest) -> BasketNearby:
+        """Every store in range with the basket's total there, best first (see grocery/nearby.py)."""
+
+        item_codes = unique_in_order(basket.item_codes)
+        stores, prices = await nearby_stores_and_prices(
+            request, item_codes, basket.latitude, basket.longitude, basket.radius_km
+        )
+        result = price_basket(item_codes, stores, prices)
+        name_rows = await request.app.state.platform.database.fetch_all(PRODUCT_NAMES_SQL, (item_codes,))
+        names = {row[0]: row for row in name_rows}
+        return BasketNearby(
+            radius_km=int(basket.radius_km),
+            items=[
+                BasketItem(
+                    item_code=code,
+                    item_name=names[code][1] if code in names else None,
+                    item_name_en=names[code][2] if code in names else None,
+                    manufacture_name=names[code][3] if code in names else None,
+                )
+                for code in item_codes
+            ],
+            stores=[_basket_out(b) for b in result.stores],
+            split_total=_number(result.split_total),
+            unavailable=list(result.unavailable),
+        )
 
     return router
 

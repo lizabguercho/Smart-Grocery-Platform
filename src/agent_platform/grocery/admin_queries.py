@@ -121,5 +121,9 @@ SELECT
     (SELECT COUNT(*) FROM grocery.products) AS products,
     (SELECT COUNT(*) FROM grocery.price_comparison) AS comparable_products,
     (SELECT COUNT(*) FROM grocery.price_comparison
-     WHERE chain_count >= %s) AS in_three_or_more_chains
+     WHERE chain_count >= %s) AS in_three_or_more_chains,
+    (SELECT COUNT(*) FROM grocery.stores AS s
+     WHERE NOT EXISTS (SELECT 1 FROM grocery.store_locations AS l
+                       WHERE l.chain_id = s.chain_id AND l.store_id = s.store_id)
+    ) AS stores_without_location
 """

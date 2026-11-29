@@ -13,6 +13,8 @@
 **/*.pyc
 .DS_Store
 data
+# ...except the store coordinates, which migrate loads
+!data/reference
 research
 docs
 test

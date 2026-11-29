@@ -1,6 +1,7 @@
 // Smart Grocery web app: three pages behind hash routes, plain ES modules, no build step (like Ezri).
 //   #/         Overview: database size, how often each chain is cheapest, when prices were loaded
-//   #/compare  Search a product, see its price in each chain
+//   #/compare  Search a product, see its price in each chain, add it to the basket
+//   #/nearby   The basket priced in every store around you, ranked, on a map
 //   #/chat     The assistant (the chat service's /chat/stream)
 //   #/admin    Database health and data refreshes, live (admin.js)
 
@@ -131,7 +132,8 @@ function comparePage() {
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 300); });
   app.replaceChildren(
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Compare prices"),
-      h("div", { class: "sub muted" }, "Median store price in each chain. ✓ marks the cheapest."))),
+      h("div", { class: "sub muted" }, "Median store price in each chain. ✓ marks the cheapest. Add products to your basket, then see ",
+        h("a", { href: "#/nearby" }, "where it is cheapest near you"), "."))),
     h("div", { class: "search-bar" }, h("span", { "aria-hidden": "true" }, "🔎"), input), results);
   if (lastSearch) run(); else results.replaceChildren(h("div", { class: "card empty" }, "Try “חלב”, “Coca Cola” or a barcode."));
   input.focus();
@@ -140,22 +142,256 @@ function comparePage() {
 function priceTable(rows, chains) {
   const priced = new Set(rows.flatMap((r) => r.prices.map((p) => p.chain)));
   const columns = chains.filter((c) => priced.has(c.slug));
+  const body = h("tbody", {});
+  for (const r of rows) {
+    const byChain = Object.fromEntries(r.prices.map((p) => [p.chain, p.price]));
+    const nearbyRow = h("tr", { class: "nearby-row", hidden: true }, h("td", { colspan: columns.length + 1 }));
+    const nearbyButton = h("button", { class: "small-btn", onclick: () => toggleProductNearby(r, nearbyRow) }, "📍 Nearby");
+    body.append(h("tr", {},
+      h("td", {}, h("div", { class: "title", dir: "auto" }, r.item_name || r.item_code),
+        h("div", { class: "small muted", dir: "auto" }, [r.item_name_en, r.manufacture_name].filter(Boolean).join(" · ")),
+        r.best_price == null ? h("span", { class: "pill" }, "one chain only") : null,
+        h("div", { class: "small muted hide-phone" }, r.item_code),
+        h("div", { class: "row", style: "margin-top:6px" }, basketButton(r), nearbyButton)),
+      ...columns.map((c) => {
+        const v = byChain[c.slug];
+        const cls = v == null ? "num none" : v === r.best_price ? "num best" : "num";
+        return h("td", { class: cls }, price(v));
+      })), nearbyRow);
+  }
   return h("div", { class: "card table-wrap", style: "padding:0" }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", {}, "Product"), ...columns.map((c) => h("th", { class: "num" }, c.name)))),
-    h("tbody", {}, ...rows.map((r) => {
-      const byChain = Object.fromEntries(r.prices.map((p) => [p.chain, p.price]));
-      return h("tr", {},
-        h("td", {}, h("div", { class: "title", dir: "auto" }, r.item_name || r.item_code),
-          h("div", { class: "small muted", dir: "auto" }, [r.item_name_en, r.manufacture_name].filter(Boolean).join(" · ")),
-          r.best_price == null ? h("span", { class: "pill" }, "one chain only") : null,
-          h("div", { class: "small muted hide-phone" }, r.item_code)),
-        ...columns.map((c) => {
-          const v = byChain[c.slug];
-          const cls = v == null ? "num none" : v === r.best_price ? "num best" : "num";
-          return h("td", { class: cls }, price(v));
-        }));
-    }))));
+    h("thead", {}, h("tr", {}, h("th", {}, "Product"), ...columns.map((c) => h("th", { class: "num" }, c.name)))), body));
 }
+
+// One product's price in each store around you (needs a location, set on the Nearby page).
+async function toggleProductNearby(product, row) {
+  if (!row.hidden) { row.hidden = true; return; }
+  row.hidden = false;
+  const cell = row.firstChild;
+  const place = getPlace();
+  if (!place) {
+    cell.replaceChildren(h("div", { class: "small muted" }, "Set your location on the ",
+      h("a", { href: "#/nearby" }, "Nearby"), " page first."));
+    return;
+  }
+  cell.replaceChildren(h("div", { class: "small muted" }, "Loading…"));
+  try {
+    const q = new URLSearchParams({ lat: place.lat, lon: place.lon, radius_km: place.radius });
+    const data = await getJson(`/api/products/${product.item_code}/stores?${q}`);
+    cell.replaceChildren(data.stores.length
+      ? h("div", { class: "store-prices" }, h("div", { class: "small muted" },
+          `${data.stores.length} stores within ${place.radius} km of ${place.label}, cheapest first`),
+        ...data.stores.slice(0, 12).map((s, i) => h("div", { class: "store-price" },
+          chainDot(s.store), h("span", { dir: "auto" }, storeLabel(s.store)),
+          h("span", { class: "muted small" }, km(s.store)),
+          h("b", { class: i === 0 ? "best-text" : "" }, price(s.price)))))
+      : h("div", { class: "small muted" }, `No store within ${place.radius} km of ${place.label} lists this product.`));
+  } catch (e) { cell.replaceChildren(h("div", { class: "small muted" }, e.message)); }
+}
+
+// ---------------------------------------------------------------- basket + place (kept on this device)
+const BASKET_KEY = "grocery.basket";
+const PLACE_KEY = "grocery.place";
+const RADII = [5, 10, 15, 30];
+const DEFAULT_RADIUS = 10;
+// Pick-a-city fallback when the browser's location is refused or unavailable.
+const CITIES = [
+  ["Tel Aviv", 32.0853, 34.7818], ["Jerusalem", 31.7683, 35.2137], ["Haifa", 32.7940, 34.9896],
+  ["Beer Sheva", 31.2518, 34.7913], ["Rishon LeZion", 31.9730, 34.7925], ["Petah Tikva", 32.0840, 34.8878],
+  ["Netanya", 32.3215, 34.8532], ["Ashdod", 31.8044, 34.6553], ["Holon", 32.0158, 34.7874],
+  ["Bnei Brak", 32.0807, 34.8338], ["Ramat Gan", 32.0684, 34.8248], ["Rehovot", 31.8928, 34.8113],
+  ["Beit Shemesh", 31.7470, 34.9881], ["Modiin", 31.8980, 35.0104], ["Herzliya", 32.1663, 34.8436],
+  ["Kfar Saba", 32.1782, 34.9076], ["Ashkelon", 31.6688, 34.5743], ["Hadera", 32.4340, 34.9196],
+  ["Nazareth", 32.6996, 35.3035], ["Eilat", 29.5577, 34.9519],
+];
+
+function readJson(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+const getBasket = () => readJson(BASKET_KEY, []);
+function setBasket(items) {
+  localStorage.setItem(BASKET_KEY, JSON.stringify(items));
+  updateBasketBadge();
+}
+const inBasket = (code) => getBasket().some((i) => i.item_code === code);
+function basketButton(product) {
+  const button = h("button", { class: "small-btn" });
+  const paint = () => { button.textContent = inBasket(product.item_code) ? "✓ In basket" : "+ Basket"; };
+  button.addEventListener("click", () => {
+    const items = getBasket();
+    if (inBasket(product.item_code)) setBasket(items.filter((i) => i.item_code !== product.item_code));
+    else setBasket([...items, { item_code: product.item_code, item_name: product.item_name, item_name_en: product.item_name_en }]);
+    paint();
+  });
+  paint();
+  return button;
+}
+function updateBasketBadge() {
+  const n = getBasket().length;
+  document.querySelectorAll("[data-basket-count]").forEach((el) => { el.textContent = n || ""; el.hidden = !n; });
+}
+const getPlace = () => readJson(PLACE_KEY, null);
+const setPlace = (place) => localStorage.setItem(PLACE_KEY, JSON.stringify(place));
+
+const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
+// Leaflet needs real colours, not var(...): read the chain's colour from styles.css.
+const chainHex = (slug) => cssColor(`--${slug.replaceAll("_", "-")}`);
+const chainDot = (s) => h("i", { class: "chain-dot", style: `background:${chainColor(s.chain)}`, title: s.chain_label });
+const isCode = (city) => /^\d+$/.test(city ?? "");
+function storeLabel(s) {
+  const where = [s.address, isCode(s.city) ? null : s.city].filter(Boolean).join(", ");
+  return `${s.chain_label} · ${s.store_name || s.store_id}${where ? ` — ${where}` : ""}`;
+}
+const km = (s) => `${s.distance_km < 1 ? s.distance_km.toFixed(1) : Math.round(s.distance_km * 10) / 10} km${s.precision === "city" ? " ≈" : ""}`;
+
+// Leaflet, vendored in web/vendor/leaflet (no CDN), loaded the first time a map is drawn.
+let leaflet;
+function loadLeaflet() {
+  leaflet ??= new Promise((resolve, reject) => {
+    document.head.append(h("link", { rel: "stylesheet", href: "/vendor/leaflet/leaflet.css" }));
+    const script = h("script", { src: "/vendor/leaflet/leaflet.js" });
+    script.onload = () => resolve(window.L);
+    script.onerror = () => { leaflet = null; reject(new Error("The map could not be loaded.")); };
+    document.head.append(script);
+  });
+  return leaflet;
+}
+
+// ---------------------------------------------------------------- nearby
+let pendingRadius = DEFAULT_RADIUS;  // radius chosen before any location
+function nearbyPage() {
+  const place = getPlace();
+  const radius = place?.radius ?? pendingRadius;
+  const status = h("span", { class: "small muted" }, place ? `Around ${place.label}` : "Where are you shopping?");
+  const locate = h("button", { class: "primary", onclick: useMyLocation }, "📍 Use my location");
+  const city = h("select", { "aria-label": "Or pick a city", onchange: () => {
+    const [label, lat, lon] = CITIES[Number(city.value)];
+    choose({ label, lat, lon });
+  } }, h("option", { value: "" }, "…or pick a city"), ...CITIES.map(([label], i) => h("option", { value: i }, label)));
+  const chips = h("div", { class: "chips", role: "group", "aria-label": "Radius" }, ...RADII.map((r) =>
+    h("button", { class: r === radius ? "chip active" : "chip", "aria-pressed": String(r === radius), onclick: () => {
+      const current = getPlace();
+      if (current) { setPlace({ ...current, radius: r }); nearbyPage(); }
+      else { pendingRadius = r; nearbyPage(); }
+    } }, `${r} km`)));
+  const results = h("div", { class: "stack" });
+
+  function choose({ label, lat, lon }) {
+    setPlace({ label, lat, lon, radius: getPlace()?.radius ?? radius });
+    nearbyPage();
+  }
+  function useMyLocation() {
+    if (!navigator.geolocation) { toast("This browser cannot share its location: pick a city.", true); return; }
+    locate.disabled = true;
+    status.textContent = "Finding you…";
+    navigator.geolocation.getCurrentPosition(
+      (pos) => choose({ label: "your location", lat: pos.coords.latitude, lon: pos.coords.longitude }),
+      (err) => { locate.disabled = false; status.textContent = "Location not available: pick a city."; toast(err.message, true); },
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+  }
+
+  app.replaceChildren(
+    h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Nearby"),
+      h("div", { class: "sub muted" }, "Your basket priced in every store within range. Cheapest complete basket first."))),
+    h("div", { class: "card stack" }, h("div", { class: "row" }, locate, city, status), chips),
+    results);
+
+  const basket = getBasket();
+  results.append(basketCard(basket));
+  if (!place) return;
+  if (!basket.length) {
+    results.append(h("div", { class: "card empty" }, "Your basket is empty. Add products from ",
+      h("a", { href: "#/compare" }, "Compare prices"), "."));
+    return;
+  }
+  renderNearby(place, basket, results);
+}
+
+function basketCard(basket) {
+  return h("div", { class: "card" },
+    h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, `Basket (${basket.length})`),
+      basket.length ? h("button", { onclick: () => { setBasket([]); nearbyPage(); } }, "Empty") : null),
+    basket.length
+      ? h("ul", { class: "basket-list" }, ...basket.map((item) => h("li", {},
+          h("span", { dir: "auto" }, item.item_name || item.item_code,
+            item.item_name_en ? h("span", { class: "muted small" }, ` · ${item.item_name_en}`) : null),
+          h("button", { class: "small-btn", "aria-label": "Remove", onclick: () => {
+            setBasket(getBasket().filter((i) => i.item_code !== item.item_code)); nearbyPage();
+          } }, "✕"))))
+      : h("p", { class: "muted" }, "Search products on ", h("a", { href: "#/compare" }, "Compare prices"), " and tap “+ Basket”."));
+}
+
+async function renderNearby(place, basket, results) {
+  const loading = h("div", { class: "card empty" }, "Pricing your basket in nearby stores…");
+  results.append(loading);
+  let data;
+  try {
+    const res = await fetch("/api/basket/nearby", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ item_codes: basket.map((i) => i.item_code), latitude: place.lat, longitude: place.lon, radius_km: place.radius }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `The server answered ${res.status}`);
+    data = await res.json();
+  } catch (e) { loading.replaceWith(h("div", { class: "card empty" }, e.message)); return; }
+
+  if (!data.stores.length) {
+    loading.replaceWith(h("div", { class: "card empty" }, `No store we know of within ${place.radius} km of ${place.label}. Try a wider radius.`));
+    return;
+  }
+  const names = Object.fromEntries(data.items.map((i) => [i.item_code, i.item_name || i.item_name_en || i.item_code]));
+  const best = data.stores[0];
+  const complete = data.stores.filter((s) => s.complete).length;
+  const summary = h("div", { class: "small muted" },
+    `${data.stores.length} stores within ${place.radius} km · ${complete} sell the whole basket`
+    + (data.split_total != null ? ` · ${price(data.split_total)} if you bought each item where it is cheapest` : "")
+    + (data.unavailable.length ? ` · ${data.unavailable.length} item(s) sold nowhere nearby` : ""));
+
+  const mapBox = h("div", { class: "map card" });
+  const cards = data.stores.slice(0, 25).map((s, i) => storeCard(s, i === 0 && s.complete, names));
+  loading.replaceWith(summary, h("div", { class: "nearby-grid" },
+    h("div", { class: "map-wrap" }, mapBox), h("div", { class: "stack store-list" }, ...cards)));
+
+  try {
+    const L = await loadLeaflet();
+    // A first view is needed before the radius circle can be measured (fitBounds below).
+    const map = L.map(mapBox, { scrollWheelZoom: false, zoomSnap: 0.5 }).setView([place.lat, place.lon], 12);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    const circle = L.circle([place.lat, place.lon], { radius: place.radius * 1000, color: cssColor("--accent"), weight: 1, fillOpacity: 0.04 }).addTo(map);
+    L.circleMarker([place.lat, place.lon], { radius: 6, color: "#fff", weight: 2, fillColor: cssColor("--accent"), fillOpacity: 1 })
+      .addTo(map).bindTooltip(place.label);
+    data.stores.slice(0, 25).forEach((s, i) => {
+      const marker = L.circleMarker([s.store.latitude, s.store.longitude], {
+        radius: s === best && best.complete ? 10 : 7, color: "#fff", weight: 2,
+        fillColor: chainHex(s.store.chain), fillOpacity: s.complete ? 1 : 0.45,
+      }).addTo(map).bindPopup(`<b>${price(s.total)}</b> ${s.complete ? "" : `(missing ${s.missing.length})`}<br>${escapeHtml(storeLabel(s.store))}`);
+      marker.on("click", () => { cards[i].scrollIntoView({ behavior: "smooth", block: "nearest" }); highlight(cards[i]); });
+      cards[i].addEventListener("click", () => { map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14)); marker.openPopup(); highlight(cards[i]); });
+    });
+    // The box got its final size after the map was created: measure again, then frame the radius.
+    setTimeout(() => { map.invalidateSize(); map.fitBounds(circle.getBounds(), { animate: false }); }, 0);
+  } catch (e) { mapBox.replaceChildren(h("div", { class: "empty" }, e.message)); }
+
+  function highlight(card) {
+    cards.forEach((c) => c.classList.toggle("selected", c === card));
+  }
+}
+
+function storeCard(s, isBest, names) {
+  const items = h("ul", { class: "small basket-prices" },
+    ...s.prices.map((p) => h("li", {}, h("span", { dir: "auto" }, names[p.item_code]), h("span", {}, price(p.price)))),
+    ...s.missing.map((code) => h("li", { class: "muted" }, h("span", { dir: "auto" }, names[code]), h("span", {}, "not sold"))));
+  return h("div", { class: `card store-card${isBest ? " best" : ""}`, tabindex: 0 },
+    h("div", { class: "store-head" },
+      h("div", {}, h("div", { class: "title store-name" }, chainDot(s.store), h("span", { dir: "auto" }, storeLabel(s.store))),
+        h("div", { class: "small muted" }, km(s.store), s.store.precision === "city" ? " (approximate location)" : "")),
+      h("div", { class: "store-total" }, h("b", { class: "total" }, price(s.total)),
+        h("div", {}, isBest ? h("span", { class: "pill offer" }, "cheapest") : s.complete ? null
+          : h("span", { class: "pill in-process" }, `missing ${s.missing.length}`)))),
+    h("details", {}, h("summary", { class: "small muted" }, `${s.items_found} of ${s.items_found + s.missing.length} items`), items));
+}
+const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 // ---------------------------------------------------------------- assistant
 let conversationId = null;
@@ -245,7 +481,7 @@ async function stream(message, sendButton) {
 
 // ---------------------------------------------------------------- router
 const ROUTES = {
-  "": ["overview", overviewPage], compare: ["compare", comparePage], chat: ["chat", chatPage],
+  "": ["overview", overviewPage], compare: ["compare", comparePage], nearby: ["nearby", nearbyPage], chat: ["chat", chatPage],
   admin: ["admin", (parts) => adminPage(app, h, parts[1] === "run" ? Number(parts[2]) : null)],
 };
 function route() {
@@ -256,4 +492,5 @@ function route() {
   render(parts);
 }
 window.addEventListener("hashchange", route);
+updateBasketBadge();
 route();

@@ -30,6 +30,7 @@ rebuildable and reviewable.
 | Audit | Like-for-like check on barcode joins |
 | Basket | 13 documented lines; potatoes and chicken excluded |
 | Presentation | Tableau (local workbooks) and a read-only chat API |
+| Nearby | Basket priced in every store within 5–30 km, ranked, on a map ([ADR 0008](adr/0008-nearby-stores-and-offline-geocoding.md)) |
 
 ---
 

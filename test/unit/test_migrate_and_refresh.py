@@ -41,7 +41,8 @@ def test_apply_schema_runs_the_files_in_order() -> None:
     assert "CREATE TABLE IF NOT EXISTS grocery.chains" in executed[migrate.SCHEMA_FILES.index("15_chains.sql")]
     assert "ADD COLUMN IF NOT EXISTS cheapest_chain_ids" in executed[migrate.SCHEMA_FILES.index("15_chains.sql")]
     # The refresh button's function reads etl_runs, so it comes after the monitoring tables.
-    assert "FUNCTION grocery.request_refresh()" in executed[-1]
+    assert "FUNCTION grocery.request_refresh()" in executed[migrate.SCHEMA_FILES.index("16_monitoring.sql")]
+    assert "grocery.store_locations" in executed[-1]
 
 
 def test_reader_role_gets_only_select_and_a_read_only_default() -> None:

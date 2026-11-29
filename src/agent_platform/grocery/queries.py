@@ -166,3 +166,103 @@ FROM grocery.refresh_log
 ORDER BY refreshed_at DESC
 LIMIT 1
 """
+
+# --- Stores and nearby search (web app) ------------------------------------
+#
+# Distance is the haversine formula in plain SQL: there are only a few hundred
+# stores, so no spatial index or PostGIS is needed. Every nearby statement
+# starts with the same CTE and takes (latitude, longitude, radius_km) first.
+
+ALL_STORES_SQL = """
+SELECT
+    s.chain_id,
+    s.store_id,
+    s.chain_name,
+    s.sub_chain_name,
+    s.store_name,
+    s.address,
+    s.city,
+    s.zip_code,
+    l.latitude,
+    l.longitude,
+    l.precision
+FROM grocery.stores AS s
+LEFT JOIN grocery.store_locations AS l
+    ON l.chain_id = s.chain_id AND l.store_id = s.store_id
+ORDER BY s.chain_id, s.store_id
+"""
+
+_NEARBY_STORES_CTE = """
+WITH here AS (
+    SELECT %s::float8 AS lat, %s::float8 AS lon
+),
+located AS (
+    SELECT
+        s.chain_id,
+        s.store_id,
+        s.chain_name,
+        s.sub_chain_name,
+        s.store_name,
+        s.address,
+        s.city,
+        l.latitude,
+        l.longitude,
+        l.precision,
+        6371.0 * 2 * ASIN(SQRT(
+            POWER(SIN(RADIANS(l.latitude - here.lat) / 2), 2)
+            + COS(RADIANS(here.lat)) * COS(RADIANS(l.latitude))
+              * POWER(SIN(RADIANS(l.longitude - here.lon) / 2), 2)
+        )) AS distance_km
+    FROM grocery.store_locations AS l
+    JOIN grocery.stores AS s
+        ON s.chain_id = l.chain_id AND s.store_id = l.store_id
+    CROSS JOIN here
+),
+nearby AS (
+    SELECT * FROM located WHERE distance_km <= %s
+)
+"""
+
+NEARBY_STORES_SQL = _NEARBY_STORES_CTE + """
+SELECT
+    chain_id,
+    store_id,
+    chain_name,
+    sub_chain_name,
+    store_name,
+    address,
+    city,
+    latitude,
+    longitude,
+    precision,
+    distance_km
+FROM nearby
+ORDER BY distance_km, chain_id, store_id
+"""
+
+# Current price of each wanted product in each nearby store. A price counts
+# only if the store published it within `fresh_days` of the newest load, so a
+# store that stopped publishing drops out instead of showing old prices.
+# Params: latitude, longitude, radius_km, item codes (bigint[]), fresh_days.
+NEARBY_ITEM_PRICES_SQL = _NEARBY_STORES_CTE + """
+SELECT
+    lp.chain_id,
+    lp.store_id,
+    lp.item_code,
+    lp.item_price
+FROM nearby AS n
+JOIN grocery.latest_product_prices AS lp
+    ON lp.chain_id = n.chain_id AND lp.store_id = n.store_id
+WHERE lp.item_code = ANY(%s::bigint[])
+  AND lp.item_price > 0
+  AND lp.extraction_date >= COALESCE(
+      (SELECT MAX(latest_extraction_date) FROM grocery.refresh_log) - %s::int,
+      '-infinity'::date
+  )
+"""
+
+PRODUCT_NAMES_SQL = """
+SELECT item_code, item_name, item_name_en, manufacture_name
+FROM grocery.products
+WHERE item_code = ANY(%s::bigint[])
+"""
