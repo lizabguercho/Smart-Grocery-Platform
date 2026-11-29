@@ -16,10 +16,19 @@ const ZXING_FORMATS = ["EAN13", "EAN8", "UPCA", "UPCE"];
 const ZXING_MODULE = "/vendor/zxing-wasm/es/reader/index.js";
 const ZXING_WASM = "/vendor/zxing-wasm/reader/zxing_reader.wasm";
 const FRAME_INTERVAL_MS = 125;     // about 8 frames a second
-// Phone cameras can't focus closer than ~10-15 cm. Starting zoomed in lets you hold the phone
-// further back, where it can focus, with the barcode still filling the guide.
-const START_ZOOM = 2;
+// Phone cameras can't focus closer than ~10-15 cm; zooming in lets you hold the phone further
+// back, where it can focus. But on many phones zoom only crops and enlarges the picture, so it
+// starts at 1x and the scanner remembers the zoom you last chose.
 const ZOOM_STEPS = [1, 2, 3];
+// Phones have several back cameras (main, ultra-wide, telephoto). "The rear camera" lets the
+// browser pick any of them, and the ultra-wide is low in detail and often cannot focus close.
+// The camera you pick with 🔄 is remembered on this device.
+const CAMERA_KEY = "grocery.scanCamera";
+const ZOOM_KEY = "grocery.scanZoom";
+const BACK_CAMERA = /back|rear|environment|arrière|hinten|trasera|אחורית/i;
+// As much detail as the camera gives, up to 1440p; frames are scaled down before decoding.
+const IDEAL_SIZE = { width: 2560, height: 1440 };
+const MAX_DECODE_WIDTH = 1920;
 const TIP_AFTER_MS = 5000;         // no barcode read for this long: show a tip
 const REFOCUS_AFTER_MS = 1500;     // after a tap to focus, back to continuous autofocus
 const AGREEING_FRAMES = 2;         // the same code twice in a row before we trust it
@@ -206,7 +215,8 @@ export function openScanner({ onCode }) {
   const video = el("video", { playsinline: "", muted: "", autoplay: "" });
   video.muted = true;
   const status = el("div", { class: "scan-status" }, "Starting the camera…");
-  const tools = el("div", { class: "scan-tools" });  // zoom and torch, when the camera offers them
+  const tools = el("div", { class: "scan-tools" });  // camera, zoom and torch, when the camera offers them
+  const info = el("div", { class: "scan-info" });     // which camera, its real resolution and zoom range
   const sheet = el("div", { class: "scan-sheet", hidden: "" });
   const typed = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", placeholder: "Barcode digits", autocomplete: "off" });
   const typeForm = el("form", { class: "scan-type", hidden: "", onsubmit: (e) => {
@@ -222,7 +232,7 @@ export function openScanner({ onCode }) {
     if (file) decodePhoto(file);
   } });
   const overlay = el("div", { class: "scanner", role: "dialog", "aria-label": "Scan a barcode" },
-    el("div", { class: "scan-view", onclick: (e) => focusAt(e) }, video, el("div", { class: "scan-guide" }), tools, status),
+    el("div", { class: "scan-view", onclick: (e) => focusAt(e) }, video, el("div", { class: "scan-guide" }), tools, info, status),
     sheet,
     el("div", { class: "scan-actions" },
       el("button", { onclick: () => { typeForm.hidden = !typeForm.hidden; if (!typeForm.hidden) typed.focus(); } }, "⌨︎ Type it"),
@@ -246,6 +256,36 @@ export function openScanner({ onCode }) {
   let torch = false;
   let tipTimer = null;
   let refocusTimer = null;
+  let backCameras = [];  // [{ deviceId, label }], known once the camera is allowed
+  let cameraId = localStorage.getItem(CAMERA_KEY);
+
+  const savedZoom = () => Number(localStorage.getItem(ZOOM_KEY)) || 1;
+
+  async function listBackCameras() {
+    const devices = (await navigator.mediaDevices.enumerateDevices?.().catch(() => [])) ?? [];
+    const cameras = devices.filter((d) => d.kind === "videoinput");
+    const backs = cameras.filter((d) => BACK_CAMERA.test(d.label));
+    backCameras = (backs.length ? backs : cameras).map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Camera ${i + 1}` }));
+  }
+
+  async function switchCamera() {
+    if (backCameras.length < 2) return;
+    const now = backCameras.findIndex((c) => c.deviceId === track?.getSettings?.().deviceId);
+    const next = backCameras[(now + 1) % backCameras.length];
+    cameraId = next.deviceId;
+    localStorage.setItem(CAMERA_KEY, cameraId);
+    stopCamera();
+    status.textContent = `Switching to ${next.label}…`;
+    await startCamera();
+  }
+
+  function showInfo() {
+    const settings = track?.getSettings?.() ?? {};
+    const index = backCameras.findIndex((c) => c.deviceId === settings.deviceId);
+    const zoomRange = capabilities.zoom ? ` · zoom ${capabilities.zoom.min}–${capabilities.zoom.max}×` : "";
+    info.textContent = `${track?.label || "camera"}${backCameras.length > 1 ? ` (${index + 1} of ${backCameras.length})` : ""}`
+      + ` · ${video.videoWidth}×${video.videoHeight}${zoomRange}`;
+  }
 
   // Whatever this camera can do among focus, zoom and torch (Chrome on Android offers all three;
   // Safari on iPhone some, depending on the version). Anything unsupported is simply skipped.
@@ -255,15 +295,20 @@ export function openScanner({ onCode }) {
     const advanced = {};
     if (capabilities.focusMode?.includes("continuous")) advanced.focusMode = "continuous";
     if (capabilities.zoom) {
-      zoom = Math.min(Math.max(START_ZOOM, capabilities.zoom.min), capabilities.zoom.max);
+      zoom = Math.min(Math.max(savedZoom(), capabilities.zoom.min), capabilities.zoom.max);
       advanced.zoom = zoom;
     }
     if (Object.keys(advanced).length) await track.applyConstraints({ advanced: [advanced] }).catch(() => {});
+    await listBackCameras();
     drawTools();
+    showInfo();
   }
 
   function drawTools() {
     const buttons = [];
+    if (backCameras.length > 1) {
+      buttons.push(el("button", { title: "Use another back camera", onclick: (e) => { e.stopPropagation(); switchCamera(); } }, "🔄"));
+    }
     if (capabilities.zoom) {
       for (const step of ZOOM_STEPS.filter((z) => z >= capabilities.zoom.min && z <= capabilities.zoom.max)) {
         buttons.push(el("button", { class: step === zoom ? "active" : "", onclick: (e) => { e.stopPropagation(); setZoom(step); } }, `${step}×`));
@@ -277,8 +322,10 @@ export function openScanner({ onCode }) {
 
   async function setZoom(value) {
     zoom = value;
+    localStorage.setItem(ZOOM_KEY, String(value));
     await track?.applyConstraints({ advanced: [{ zoom: value }] }).catch(() => {});
     drawTools();
+    showInfo();
   }
 
   async function setTorch(on) {
@@ -303,9 +350,8 @@ export function openScanner({ onCode }) {
     clearTimeout(tipTimer);
     tipTimer = setTimeout(() => {
       if (!paused && stream) {
-        status.textContent = capabilities.zoom
-          ? "Not reading? Step back until the bars look sharp, or try another zoom. Avoid glare."
-          : "Not reading? Hold the phone 20–30 cm away so the bars look sharp. Avoid glare.";
+        status.textContent = "Not reading? Hold the phone 20–30 cm away so the bars look sharp. Avoid glare."
+          + (backCameras.length > 1 ? " Blurry or grainy? Try 🔄 another camera." : "");
       }
     }, TIP_AFTER_MS);
   }
@@ -317,10 +363,17 @@ export function openScanner({ onCode }) {
       return;
     }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        // 1080p: more pixels per bar, so a barcode further away (in focus) still reads.
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
-      });
+      const size = { width: { ideal: IDEAL_SIZE.width }, height: { ideal: IDEAL_SIZE.height } };
+      const chosen = { deviceId: { exact: cameraId }, ...size };
+      const anyBack = { facingMode: { ideal: "environment" }, ...size };
+      stream = await navigator.mediaDevices.getUserMedia({ video: cameraId ? chosen : anyBack, audio: false })
+        .catch((e) => {
+          // The remembered camera is gone (another phone, or permissions reset): any back camera.
+          if (!cameraId || e.name === "NotAllowedError") throw e;
+          cameraId = null;
+          localStorage.removeItem(CAMERA_KEY);
+          return navigator.mediaDevices.getUserMedia({ video: anyBack, audio: false });
+        });
       if (closed) { stopCamera(); return; }
       video.srcObject = stream;
       await video.play().catch(() => {});
@@ -354,10 +407,11 @@ export function openScanner({ onCode }) {
       if (video.readyState >= 2 && video.videoWidth) {
         const w = Math.round(video.videoWidth * GUIDE.width);
         const h = Math.round(video.videoHeight * GUIDE.height);
-        canvas.width = w;
-        canvas.height = h;
+        const scale = Math.min(1, MAX_DECODE_WIDTH / w);
+        canvas.width = Math.round(w * scale);
+        canvas.height = Math.round(h * scale);
         canvas.getContext("2d", { willReadFrequently: true })
-          .drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - h) / 2, w, h, 0, 0, w, h);
+          .drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - h) / 2, w, h, 0, 0, canvas.width, canvas.height);
         const decoder = await decoderPromise;
         const code = await decoder.decode(canvas);
         if (code && code === last) agreeing += 1; else agreeing = code ? 1 : 0;
