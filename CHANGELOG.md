@@ -17,8 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SmartGrocery-Requests` task runs within a minute (`run-requests.ps1`).
   **Data health**: cut names per source chain, missing names and categories,
   impossible prices, chain coverage, keys that point nowhere, mostly empty
-  columns. **Schema**: tables, keys, enforced and by-name links, share of
-  NULLs per column (`/api/admin/schema|quality|host|refresh`,
+  columns. **Schema**: a graph of the tables and their links (enforced or by
+  column name), with each link's join figures on hover, and per column the
+  keys and share of NULLs (`/api/admin/schema|quality|host|refresh`,
   `sql/16_monitoring.sql`)
 - `update.ps1` pulls the repository (fast-forward only) so new scripts and
   `compose.yaml` reach the PC with each merge, and registers any new scheduled

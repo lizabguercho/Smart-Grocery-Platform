@@ -124,8 +124,12 @@ Restoring a backup: see the top of `backup.ps1`.
   how many chains each product is sold, keys that point nowhere (links the database doesn't enforce, e.g.
   `price_history` → `stores`), and mostly empty columns. Some checks scan the price history: the result is
   kept 15 minutes, **Check again** recomputes it.
-- **Schema**: every table and view, which table refers to which and by what key (enforced foreign key or
-  column name only), and per column its type, keys, share of empty values and distinct values (PostgreSQL's
+- **Schema**: a graph of the tables (the ones most others point at, products, chains and stores, in the
+  middle; groups such as promotions or refresh monitoring on the sides) with an arrow per link: solid for a
+  foreign key the database enforces, dashed for a join by column name only. Hover a table for its rows, size,
+  key and mostly empty columns; hover an arrow for how well it joins (rows that point nowhere, how many rows
+  of the target are used, about how many rows for each); click a table for its columns. Below, every table
+  and view with per column its type, keys, share of empty values and distinct values (PostgreSQL's
   statistics from its last `ANALYZE`: estimates, instant).
 
 It's read-only (the app's read-only database role, with PostgreSQL's built-in `pg_monitor` for statistics).

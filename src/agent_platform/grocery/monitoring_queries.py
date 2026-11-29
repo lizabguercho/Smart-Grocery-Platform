@@ -17,6 +17,7 @@ SELECT
     cl.relname,
     CASE cl.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' ELSE 'table' END,
     GREATEST(cl.reltuples, 0)::bigint AS estimated_rows,
+    pg_total_relation_size(cl.oid) AS size_bytes,
     a.attname,
     format_type(a.atttypid, a.atttypmod),
     a.attnotnull,
@@ -63,6 +64,14 @@ SELECT COUNT(*) FROM {schema}.{table} AS t
 WHERE {not_null} AND NOT EXISTS (
     SELECT 1 FROM {schema}.{target} AS r WHERE {join}
 )
+"""
+
+# Rows of {target} that at least one row of {table} points at: "812 of 830
+# stores have prices". An index probe per target row on the big tables (their
+# keys lead with these columns), so it stays fast on millions of rows.
+REFERENCED_SQL_TEMPLATE = """
+SELECT COUNT(*) FROM {schema}.{target} AS r
+WHERE EXISTS (SELECT 1 FROM {schema}.{table} AS t WHERE {join})
 """
 
 # Products: names, cut names, categories, where the chosen name came from.

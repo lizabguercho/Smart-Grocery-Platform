@@ -36,6 +36,7 @@ from src.agent_platform.grocery.monitoring_queries import (
     ORPHANS_SQL_TEMPLATE,
     PRICE_CHECKS_SQL,
     PRODUCT_CHECKS_SQL,
+    REFERENCED_SQL_TEMPLATE,
     REQUEST_REFRESH_SQL,
     SCHEMA_NAME,
 )
@@ -80,6 +81,7 @@ class TableInfo(pydantic.BaseModel):
     name: str
     kind: str
     estimated_rows: int
+    size_bytes: int
     primary_key: list[str]
     columns: list[ColumnInfo]
 
@@ -157,9 +159,9 @@ async def load_schema(database: Any) -> SchemaInfo:
             ))
 
     tables: dict[str, TableInfo] = {}
-    for table, kind, rows, column, col_type, not_null, null_frac, n_distinct in columns:
+    for table, kind, rows, size, column, col_type, not_null, null_frac, n_distinct in columns:
         info = tables.setdefault(table, TableInfo(
-            name=table, kind=kind, estimated_rows=rows,
+            name=table, kind=kind, estimated_rows=rows, size_bytes=size,
             primary_key=primary_keys.get(table, []), columns=[],
         ))
         info.columns.append(ColumnInfo(
@@ -211,6 +213,23 @@ class OrphanCheck(pydantic.BaseModel):
     error: str | None = None
 
 
+class LinkStats(pydantic.BaseModel):
+    """How well a link joins: shown when hovering it in the schema graph.
+
+    `unmatched`: rows of `table` whose key finds nothing in `references_table`
+    (always 0 for an enforced foreign key). `referenced`: rows of
+    `references_table` that at least one row of `table` points at.
+    """
+
+    table: str
+    columns: list[str]
+    references_table: str
+    declared: bool
+    unmatched: int | None            # None: the check timed out or failed
+    referenced: int | None
+    error: str | None = None
+
+
 class SparseColumn(pydantic.BaseModel):
     table: str
     column: str
@@ -234,7 +253,8 @@ class QualityReport(pydantic.BaseModel):
     prices_above_5000: int
     stores_without_prices: int
     chain_coverage: list[CountByLabel]       # label = number of chains
-    orphans: list[OrphanCheck]
+    orphans: list[OrphanCheck]               # the links not enforced, for the table of keys that point nowhere
+    links: list[LinkStats]                   # every link between two tables, for the schema graph
     sparse_columns: list[SparseColumn]
 
 
@@ -254,6 +274,25 @@ def orphan_sql(link: LinkInfo) -> str:
     )
 
 
+def referenced_sql(link: LinkInfo) -> str:
+    """Rows of the table a link points at that at least one row of the link's table refers to."""
+
+    return REFERENCED_SQL_TEMPLATE.format(
+        schema=_quote(SCHEMA_NAME), table=_quote(link.table), target=_quote(link.references_table),
+        join=" AND ".join(
+            f"t.{_quote(c)} = r.{_quote(rc)}" for c, rc in zip(link.columns, link.references_columns, strict=True)
+        ),
+    )
+
+
+async def _count(database: Any, sql: str, slow: dict[str, Any]) -> tuple[int | None, str | None]:
+    try:
+        row = await database.fetch_one(sql, (), **slow)
+    except DatabaseUnavailableError as error:   # one slow check must not hide the others
+        return None, type(error).__name__
+    return (int(row[0]) if row else 0), None
+
+
 def _caps() -> tuple[list[int], list[int]]:
     chain_ids = list(CHAIN_NAME_LENGTH_CAPS)
     return [int(chain_id) for chain_id in chain_ids], [CHAIN_NAME_LENGTH_CAPS[c] for c in chain_ids]
@@ -271,20 +310,24 @@ async def run_quality_checks(database: Any) -> QualityReport:
 
     schema = await load_schema(database)
     kinds = {table.name: table for table in schema.tables}
-    orphans = []
+    links = []
     for link in schema.links:
-        source = kinds.get(link.table)
-        if link.declared or source is None or source.kind != "table" or source.estimated_rows == 0:
-            continue                 # the database enforces declared keys; views and empty tables have none
-        if kinds.get(link.references_table) is None or kinds[link.references_table].kind != "table":
-            continue
-        check = OrphanCheck(table=link.table, columns=link.columns, references_table=link.references_table, rows=None)
-        try:
-            row = await database.fetch_one(orphan_sql(link), (), **slow)
-            check.rows = int(row[0]) if row else 0
-        except DatabaseUnavailableError as error:   # one slow check must not hide the others
-            check.error = type(error).__name__
-        orphans.append(check)
+        source, target = kinds.get(link.table), kinds.get(link.references_table)
+        if source is None or target is None or source.kind != "table" or target.kind != "table":
+            continue                 # views are drawn in the list, not checked
+        if source.estimated_rows == 0:
+            continue                 # an empty table joins nothing
+        unmatched, error = (0, None) if link.declared else await _count(database, orphan_sql(link), slow)
+        referenced, referenced_error = await _count(database, referenced_sql(link), slow)
+        links.append(LinkStats(
+            table=link.table, columns=link.columns, references_table=link.references_table,
+            declared=link.declared, unmatched=unmatched, referenced=referenced, error=error or referenced_error,
+        ))
+    orphans = [
+        OrphanCheck(table=s.table, columns=s.columns, references_table=s.references_table, rows=s.unmatched,
+                    error=s.error if s.unmatched is None else None)
+        for s in links if not s.declared
+    ]
 
     sparse = [
         SparseColumn(table=table.name, column=column.name, null_percent=column.null_percent)
@@ -305,6 +348,7 @@ async def run_quality_checks(database: Any) -> QualityReport:
         prices_above_5000=prices[2], stores_without_prices=prices[3],
         chain_coverage=[CountByLabel(label=str(row[0]), count=row[1]) for row in coverage],
         orphans=orphans,
+        links=links,
         sparse_columns=sorted(sparse, key=lambda s: -s.null_percent),
     )
 

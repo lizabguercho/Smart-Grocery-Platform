@@ -16,6 +16,7 @@ from src.agent_platform.api.monitoring_routes import (
     RefreshRequest,
     infer_links,
     orphan_sql,
+    referenced_sql,
     refresh_verdict,
 )
 from src.database_loader.migrate import GRANT_SQLS, SCHEMA_FILES
@@ -26,16 +27,16 @@ NOW = datetime.now(UTC)
 TODAY = date(2026, 11, 29)
 
 COLUMNS = [
-    ("products", "table", 125_000, "item_code", "bigint", True, 0.0, -1.0),
-    ("products", "table", 125_000, "item_name", "text", False, 0.001, -0.9),
-    ("products", "table", 125_000, "item_name_en", "text", False, 0.8, -0.2),
-    ("stores", "table", 900, "chain_id", "bigint", True, 0.0, 11.0),
-    ("stores", "table", 900, "store_id", "integer", True, 0.0, 400.0),
-    ("chains", "table", 11, "chain_id", "bigint", True, None, None),
-    ("price_history", "table", 3_000_000, "chain_id", "bigint", True, 0.0, 11.0),
-    ("price_history", "table", 3_000_000, "store_id", "integer", True, 0.0, 400.0),
-    ("price_history", "table", 3_000_000, "item_code", "bigint", True, 0.0, 60_000.0),
-    ("latest_product_prices", "view", 0, "item_code", "bigint", False, None, None),
+    ("products", "table", 125_000, 125_000 * 100, "item_code", "bigint", True, 0.0, -1.0),
+    ("products", "table", 125_000, 125_000 * 100, "item_name", "text", False, 0.001, -0.9),
+    ("products", "table", 125_000, 125_000 * 100, "item_name_en", "text", False, 0.8, -0.2),
+    ("stores", "table", 900, 900 * 100, "chain_id", "bigint", True, 0.0, 11.0),
+    ("stores", "table", 900, 900 * 100, "store_id", "integer", True, 0.0, 400.0),
+    ("chains", "table", 11, 11 * 100, "chain_id", "bigint", True, None, None),
+    ("price_history", "table", 3_000_000, 3_000_000 * 100, "chain_id", "bigint", True, 0.0, 11.0),
+    ("price_history", "table", 3_000_000, 3_000_000 * 100, "store_id", "integer", True, 0.0, 400.0),
+    ("price_history", "table", 3_000_000, 3_000_000 * 100, "item_code", "bigint", True, 0.0, 60_000.0),
+    ("latest_product_prices", "view", 0, 0 * 100, "item_code", "bigint", False, None, None),
 ]
 CONSTRAINTS = [
     ("products", "p", "products_pkey", ["item_code"], None, []),
@@ -124,6 +125,14 @@ def test_orphan_sql_quotes_catalog_names_and_joins_every_key_column() -> None:
     assert 't."chain_id" IS NOT NULL AND t."store_id" IS NOT NULL' in sql
 
 
+def test_referenced_sql_counts_target_rows_with_a_match() -> None:
+    sql = referenced_sql(LinkInfo(table="price_history", columns=["chain_id", "store_id"], references_table="stores",
+                                  references_columns=["chain_id", "store_id"], declared=False))
+
+    assert 'SELECT COUNT(*) FROM "grocery"."stores" AS r' in sql
+    assert 'SELECT 1 FROM "grocery"."price_history" AS t WHERE t."chain_id" = r."chain_id" AND t."store_id" = r."store_id"' in sql
+
+
 # ---------------------------------------------------------------- verdict
 def fresh(name: str, up_to_date: bool) -> ChainFreshness:
     return ChainFreshness(chain_id=1, chain=name, latest_file=TODAY, up_to_date=up_to_date)
@@ -156,6 +165,7 @@ def test_schema_lists_columns_keys_links_and_nulls(client) -> None:
     assert history["item_code"] == ["PK", "FK"]
     assert history["store_id"] == ["PK", "link"]
     assert tables["latest_product_prices"]["kind"] == "view"
+    assert tables["products"]["size_bytes"] == 12_500_000
     assert {"table": "price_history", "columns": ["chain_id", "store_id"], "references_table": "stores",
             "references_columns": ["chain_id", "store_id"], "declared": False} in body["links"]
 
@@ -172,6 +182,11 @@ def test_quality_reports_cut_names_prices_and_orphans(client) -> None:
     assert {(o["table"], o["references_table"]) for o in body["orphans"]} == {
         ("price_history", "stores"), ("price_history", "chains"), ("stores", "chains")}
     assert all(o["rows"] == 7 for o in body["orphans"])
+    # every link between tables gets its join figures; an enforced key never points nowhere
+    links = {(link["table"], link["references_table"]): link for link in body["links"]}
+    assert links[("price_history", "products")]["declared"] is True
+    assert links[("price_history", "products")]["unmatched"] == 0
+    assert links[("price_history", "stores")]["referenced"] == 7
     assert body["sparse_columns"] == [{"table": "products", "column": "item_name_en", "null_percent": 80.0}]
     # the slow checks get a longer timeout than the chat tools' 15 s
     assert any(o.get("statement_timeout_ms") for o in client.database.options)

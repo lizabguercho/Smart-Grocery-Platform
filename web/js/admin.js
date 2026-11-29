@@ -27,14 +27,19 @@ export async function adminPage(app, h, runId = null) {
       runId ? h("a", { href: "#/admin" }, "← Latest refresh") : null),
     h("div", { class: "stack" }, refresh, server, data, quality, health, schema, runs));
 
+  let lastQuality = null, schemaCard = null;   // the schema graph's hover uses the checks' join figures
   const loadQuality = (fresh = false) => {
     if (fresh) quality.replaceChildren(h("div", { class: "card empty" }, "Checking the data… (up to a minute)"));
     get(`/api/admin/quality${fresh ? "?fresh=true" : ""}`)
-      .then((q) => quality.replaceChildren(qualityView(h, q, () => loadQuality(true))))
+      .then((q) => { lastQuality = q; schemaCard?.setStats(q); quality.replaceChildren(qualityView(h, q, () => loadQuality(true))); })
       .catch((e) => quality.replaceChildren(h("div", { class: "card empty" }, `The data checks failed: ${e.message}`)));
   };
   loadQuality();
-  get("/api/admin/schema").then((s) => schema.replaceChildren(schemaView(h, s))).catch(() => {});
+  get("/api/admin/schema").then((s) => {
+    schemaCard = schemaView(h, s);
+    if (lastQuality) schemaCard.setStats(lastQuality);
+    schema.replaceChildren(schemaCard);
+  }).catch(() => {});
   const showServer = () => get("/api/admin/host")
     .then((host) => server.replaceChildren(serverView(h, host, () => refreshDialog(h, showServer))))
     .catch(() => {});

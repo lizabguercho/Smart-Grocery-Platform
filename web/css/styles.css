@@ -180,3 +180,28 @@ dialog.confirm { max-width: 560px; width: calc(100% - 32px); border: 1px solid v
 dialog.confirm::backdrop { background: rgb(0 0 0 / .35); }
 dialog.confirm .table-wrap { max-height: 320px; overflow: auto; }
 .link-chip.declared { border-color: var(--green); color: var(--green); }
+/* Schema graph (schema-graph.js) */
+.schema-graph-wrap { position: relative; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.schema-graph { display: block; width: 100%; min-width: 760px; height: auto; font-family: inherit; }
+.schema-graph .node rect { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+.schema-graph .node.hub rect { fill: var(--accent-soft); stroke: var(--accent); }
+.schema-graph .node { cursor: pointer; outline: none; }
+.schema-graph .node:focus-visible rect { stroke: var(--accent); stroke-width: 2.5; }
+.schema-graph .node-name { font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--text); }
+.schema-graph .node-meta { font-size: 11px; fill: var(--muted); }
+.schema-graph .group-label { font-size: 11px; font-weight: 600; fill: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.schema-graph .edge { fill: none; stroke-width: 1.4; transition: opacity .15s; }
+.schema-graph .edge.fk { stroke: var(--green); }
+.schema-graph .edge.name { stroke: var(--muted); stroke-dasharray: 5 4; }
+.schema-graph .edge.on { stroke: var(--amber); stroke-width: 2.6; opacity: 1; }
+.schema-graph .edge-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: help; }
+.schema-graph .arrowhead.fk { fill: var(--green); }
+.schema-graph .arrowhead.name { fill: var(--muted); }
+.schema-graph .arrowhead.hot { fill: var(--amber); }
+.schema-graph.focus .edge:not(.on) { opacity: .15; }
+.schema-graph.focus .node:not(.on) { opacity: .35; }
+.schema-graph .node.on rect { stroke: var(--amber); stroke-width: 2; }
+.schema-tip { position: absolute; transform: translateX(-50%); width: max-content; max-width: 340px; white-space: normal; text-align: left; pointer-events: none; z-index: 2; }
+.schema-tip > div { margin-top: 3px; }
+.schema-tip .warn { color: var(--amber); font-weight: 600; }
+.schema-table { scroll-margin-top: 72px; }

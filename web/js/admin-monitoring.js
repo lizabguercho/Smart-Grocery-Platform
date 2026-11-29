@@ -1,6 +1,8 @@
 // Admin page, monitoring sections: the PC (scheduled tasks, logs, the "Refresh data" button),
 // data health checks, and the schema with its keys, links and share of empty values.
 
+import { schemaGraph } from "./schema-graph.js";
+
 const fmt = new Intl.NumberFormat("en-US");
 const pct = (part, whole) => whole ? `${((100 * part) / whole).toFixed(1)}%` : "—";
 const when = (iso) => iso ? new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
@@ -165,8 +167,13 @@ const MATCH_LABELS = {
 };
 
 // ---------------------------------------------------------------- schema
+// Returns the card; card.setStats(quality) adds the join figures to the graph's hover once the data checks are in.
 export function schemaView(h, schema) {
   const links = schema.links;
+  const graph = schemaGraph(h, schema, (name) => {
+    const details = document.getElementById(`schema-${name}`);
+    if (details) { details.open = true; details.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  });
   const nulls = (c) => {
     if (c.null_percent == null) return h("span", { class: "muted small" }, c.not_null ? "never empty" : "no statistics");
     const level = c.null_percent >= 50 ? "high" : c.null_percent > 0 ? "some" : "none";
@@ -178,7 +185,7 @@ export function schemaView(h, schema) {
   const views = schema.tables.filter((t) => t.kind !== "table");
   const tableCard = (t) => {
     const out = links.filter((l) => l.table === t.name), inbound = links.filter((l) => l.references_table === t.name);
-    return h("details", { class: "schema-table" },
+    return h("details", { class: "schema-table", id: `schema-${t.name}` },
       h("summary", {}, h("code", {}, t.name), h("span", { class: "muted small" },
         ` ${t.kind === "table" ? "" : `${t.kind} · `}~${fmt.format(t.estimated_rows)} rows · ${t.columns.length} columns`
         + (t.primary_key.length ? ` · key (${t.primary_key.join(", ")})` : ""))),
@@ -192,21 +199,28 @@ export function schemaView(h, schema) {
           h("td", {}, ...c.keys.map(badge)), h("td", {}, nulls(c)),
           h("td", { class: "num hide-phone small" }, c.distinct == null ? "—" : `~${fmt.format(c.distinct)}`)))))));
   };
-  return h("div", { class: "card" },
+  const card = h("div", { class: "card" },
     h("h2", { style: "margin-top:0" }, "Schema"),
     h("p", { class: "small muted", style: "margin-top:-4px" },
       `${tables.length} tables and ${views.length} views in the "${schema.schema_name}" schema. `
       + "Empty shares and distinct counts are PostgreSQL's statistics from its last ANALYZE (estimates; instant even on millions of rows). "
       + "PK = primary key, FK = foreign key the database enforces, link = column joined to another table by name only."),
     h("h3", {}, "How the tables connect"),
+    h("p", { class: "small muted", style: "margin-top:-4px" },
+      "Solid arrow: foreign key the database enforces. Dashed: joined by column name only. "
+      + "Hover a table or an arrow for its figures (how many rows join, how many point nowhere); click a table for its columns."),
+    graph.element,
+    h("details", { style: "margin-top:8px" }, h("summary", { class: "muted", style: "cursor:pointer" }, "The same links as a list"),
     h("div", { class: "table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", {}, "Table"), h("th", {}, "Refers to (key)"))),
       h("tbody", {}, ...[...new Set(links.map((l) => l.table))].sort().map((name) => h("tr", {}, h("td", {}, h("code", {}, name)),
         h("td", {}, ...links.filter((l) => l.table === name).map((l) => h("span", {
           class: `link-chip${l.declared ? " declared" : ""}`, title: l.declared ? "Foreign key: the database enforces it" : "Joined by column name only: not enforced",
         }, `${l.references_table} (${l.columns.join(", ")})`)))))))),
-    h("p", { class: "small muted" }, h("span", { class: "link-chip declared" }, "enforced foreign key"), h("span", { class: "link-chip" }, "by column name only")),
+    h("p", { class: "small muted" }, h("span", { class: "link-chip declared" }, "enforced foreign key"), h("span", { class: "link-chip" }, "by column name only"))),
     h("h3", {}, "Tables"), ...tables.map(tableCard),
     views.length ? h("h3", {}, "Views") : null, ...views.map(tableCard));
+  card.setStats = graph.setStats;
+  return card;
 }
 const KEY_TITLES = { PK: "Primary key", FK: "Foreign key (enforced)", UQ: "Unique", LINK: "Joined to another table by name, not enforced" };
