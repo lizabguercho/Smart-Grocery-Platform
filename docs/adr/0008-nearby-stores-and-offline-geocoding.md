@@ -39,8 +39,11 @@ rate-limit or block the home connection.
    with no row is left out of nearby search; the Admin page counts them.
 3. **Distance in plain SQL** (haversine). With a few hundred stores this
    needs no PostGIS and no spatial index.
-4. **Ranking is simple on purpose:** the radius (5/10/15/30 km) is a
-   filter; stores that sell the whole basket come first, cheapest total
+4. **Ranking is simple on purpose:** the radius is a filter: walking
+   range (200 m, 500 m, 1 km), then 5/10/15/30 km. Below 5 km, stores
+   placed only at their town's centre are left out, since their distance
+   would be a guess. You can hide whole chains or single stores; that is
+   kept on your device and applied in the page; stores that sell the whole basket come first, cheapest total
    first; then stores missing items (fewest missing, then total). Ties
    go to the nearer store. Travel cost and split baskets come later.
 5. **Only fresh prices count:** a price must be published within 3 days

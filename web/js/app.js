@@ -178,22 +178,29 @@ async function toggleProductNearby(product, row) {
   try {
     const q = new URLSearchParams({ lat: place.lat, lon: place.lon, radius_km: place.radius });
     const data = await getJson(`/api/products/${product.item_code}/stores?${q}`);
+    data.stores = data.stores.filter((s) => isVisible(s.store));
     cell.replaceChildren(data.stores.length
       ? h("div", { class: "store-prices" }, h("div", { class: "small muted" },
-          `${data.stores.length} stores within ${place.radius} km of ${place.label}, cheapest first`),
+          `${plural(data.stores.length, "store", "stores")} within ${fmtRadius(place.radius)} of ${place.label}, cheapest first`),
         ...data.stores.slice(0, 12).map((s, i) => h("div", { class: "store-price" },
           chainDot(s.store), h("span", { dir: "auto" }, storeLabel(s.store)),
           h("span", { class: "muted small" }, km(s.store)),
           h("b", { class: i === 0 ? "best-text" : "" }, price(s.price)))))
-      : h("div", { class: "small muted" }, `No store within ${place.radius} km of ${place.label} lists this product.`));
+      : h("div", { class: "small muted" }, `No store within ${fmtRadius(place.radius)} of ${place.label} lists this product.`));
   } catch (e) { cell.replaceChildren(h("div", { class: "small muted" }, e.message)); }
 }
 
 // ---------------------------------------------------------------- basket + place (kept on this device)
 const BASKET_KEY = "grocery.basket";
 const PLACE_KEY = "grocery.place";
-const RADII = [5, 10, 15, 30];
-const DEFAULT_RADIUS = 10;
+// Walking range first (200 m to 1 km), then driving range. Must match ALLOWED_RADII_KM in web_routes.py.
+const RADII = [0.2, 0.5, 1, 5, 10, 15, 30];
+const DEFAULT_RADIUS = 1;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const fmtRadius = (r) => (r < 1 ? `${Math.round(r * 1000)} m` : `${r} km`);
+// What you chose not to see, kept on this device: chain slugs, and stores as "chainId:storeId".
+const HIDDEN_CHAINS_KEY = "grocery.hiddenChains";
+const HIDDEN_STORES_KEY = "grocery.hiddenStores";
 // Pick-a-city fallback when the browser's location is refused or unavailable.
 const CITIES = [
   ["Tel Aviv", 32.0853, 34.7818], ["Jerusalem", 31.7683, 35.2137], ["Haifa", 32.7940, 34.9896],
@@ -242,7 +249,29 @@ function storeLabel(s) {
   const where = [s.address, isCode(s.city) ? null : s.city].filter(Boolean).join(", ");
   return `${s.chain_label} · ${s.store_name || s.store_id}${where ? ` — ${where}` : ""}`;
 }
-const km = (s) => `${s.distance_km < 1 ? s.distance_km.toFixed(1) : Math.round(s.distance_km * 10) / 10} km${s.precision === "city" ? " ≈" : ""}`;
+const km = (s) => `${s.distance_km < 1 ? `${Math.round(s.distance_km * 1000 / 10) * 10} m` : `${Math.round(s.distance_km * 10) / 10} km`}${s.precision === "city" ? " ≈" : ""}`;
+
+const hiddenChains = () => new Set(readJson(HIDDEN_CHAINS_KEY, []));
+const hiddenStores = () => new Set(readJson(HIDDEN_STORES_KEY, []));
+const storeKey = (s) => `${s.chain_id}:${s.store_id}`;
+function isVisible(store) {
+  return !hiddenChains().has(store.chain) && !hiddenStores().has(storeKey(store));
+}
+function toggleChain(slug) {
+  const chains = hiddenChains();
+  if (chains.has(slug)) chains.delete(slug); else chains.add(slug);
+  localStorage.setItem(HIDDEN_CHAINS_KEY, JSON.stringify([...chains]));
+}
+function hideStore(store) {
+  localStorage.setItem(HIDDEN_STORES_KEY, JSON.stringify([...hiddenStores(), storeKey(store)]));
+}
+const showAllStores = () => localStorage.removeItem(HIDDEN_STORES_KEY);
+// "· 3 stores hidden (show them)" after a summary, when you hid some.
+function hiddenNote(count) {
+  if (!count) return null;
+  return h("span", {}, ` · ${count} hidden store${count > 1 ? "s" : ""} (`,
+    h("a", { href: "#/nearby", onclick: (e) => { e.preventDefault(); showAllStores(); nearbyPage(); } }, "show"), ")");
+}
 
 // Leaflet, vendored in web/vendor/leaflet (no CDN), loaded the first time a map is drawn.
 let leaflet;
@@ -273,7 +302,16 @@ function nearbyPage() {
       const current = getPlace();
       if (current) { setPlace({ ...current, radius: r }); nearbyPage(); }
       else { pendingRadius = r; nearbyPage(); }
-    } }, `${r} km`)));
+    } }, fmtRadius(r))));
+  const chainFilter = h("div", { class: "chips chain-filter", role: "group", "aria-label": "Chains shown" });
+  loadChains().then((chains) => {
+    const hidden = hiddenChains();
+    chainFilter.replaceChildren(h("span", { class: "small muted" }, "Chains:"), ...chains.map((c) =>
+      h("button", { class: hidden.has(c.slug) ? "chip off" : "chip on", "aria-pressed": String(!hidden.has(c.slug)),
+        title: hidden.has(c.slug) ? `Show ${c.name}` : `Hide ${c.name}`,
+        onclick: () => { toggleChain(c.slug); nearbyPage(); } },
+        h("i", { class: "chain-dot", style: `background:${chainColor(c.slug)}` }), c.name)));
+  }).catch(() => chainFilter.remove());
   const results = h("div", { class: "stack" });
 
   function choose({ label, lat, lon }) {
@@ -287,13 +325,13 @@ function nearbyPage() {
     navigator.geolocation.getCurrentPosition(
       (pos) => choose({ label: "your location", lat: pos.coords.latitude, lon: pos.coords.longitude }),
       (err) => { locate.disabled = false; status.textContent = "Location not available: pick a city."; toast(err.message, true); },
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   }
 
   app.replaceChildren(
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Nearby"),
       h("div", { class: "sub muted" }, "Your basket priced in every store within range. Cheapest complete basket first."))),
-    h("div", { class: "card stack" }, h("div", { class: "row" }, locate, city, status), chips),
+    h("div", { class: "card stack" }, h("div", { class: "row" }, locate, city, status), chips, chainFilter),
     results);
 
   const basket = getBasket();
@@ -336,18 +374,21 @@ async function renderStoresAround(place, results) {
     const q = new URLSearchParams({ lat: place.lat, lon: place.lon, radius_km: place.radius });
     stores = await getJson(`/api/stores/nearby?${q}`);
   } catch (e) { loading.replaceWith(h("div", { class: "card empty" }, e.message)); return; }
+  const hiddenCount = stores.filter((s) => hiddenStores().has(storeKey(s))).length;
+  stores = stores.filter(isVisible);
   if (!stores.length) {
-    loading.replaceWith(h("div", { class: "card empty" }, `No store we know of within ${place.radius} km of ${place.label}. Try a wider radius.`));
+    loading.replaceWith(h("div", { class: "card empty" }, `No store we know of within ${fmtRadius(place.radius)} of ${place.label}`
+      + (hiddenCount || hiddenChains().size ? " that you haven't hidden" : "") + ". Try a wider radius.", hiddenNote(hiddenCount)));
     return;
   }
   stores.sort(byLocationThenDistance);
   const approximate = stores.filter((s) => s.precision === "city").length;
   const summary = h("div", { class: "small muted" },
-    `${stores.length} stores within ${place.radius} km`
+    `${plural(stores.length, "store", "stores")} within ${fmtRadius(place.radius)}`
     + (approximate ? ` · ${approximate} with an approximate location (≈), listed last` : "")
-    + " · Add products to your basket to see where it is cheapest.");
+    + " · Add products to your basket to see where it is cheapest.", hiddenNote(hiddenCount));
   const entries = stores.map((store) => ({
-    store, card: plainStoreCard(store),
+    store, card: plainStoreCard(store, place),
     popup: escapeHtml(storeLabel(store)),
   }));
   showStores(place, loading, summary, entries);
@@ -362,20 +403,29 @@ async function renderNearby(place, basket, results) {
       { item_codes: basket.map((i) => i.item_code), latitude: place.lat, longitude: place.lon, radius_km: place.radius });
   } catch (e) { loading.replaceWith(h("div", { class: "card empty" }, e.message)); return; }
 
-  if (!data.stores.length) {
-    loading.replaceWith(h("div", { class: "card empty" }, `No store we know of within ${place.radius} km of ${place.label}. Try a wider radius.`));
+  // The server ranks every store in range; hidden ones are dropped here, keeping that order.
+  const hiddenCount = data.stores.filter((s) => hiddenStores().has(storeKey(s.store))).length;
+  const stores = data.stores.filter((s) => isVisible(s.store));
+  if (!stores.length) {
+    loading.replaceWith(h("div", { class: "card empty" }, `No store we know of within ${fmtRadius(place.radius)} of ${place.label}`
+      + (data.stores.length ? " that you haven't hidden" : "") + ". Try a wider radius.", hiddenNote(hiddenCount)));
     return;
   }
   const names = Object.fromEntries(data.items.map((i) => [i.item_code, i.item_name || i.item_name_en || i.item_code]));
-  const best = data.stores[0];
-  const complete = data.stores.filter((s) => s.complete).length;
+  const best = stores[0];
+  const complete = stores.filter((s) => s.complete).length;
+  // Each item at its cheapest visible store; none if some item is sold by no visible store.
+  const cheapest = {};
+  for (const s of stores) for (const p of s.prices) cheapest[p.item_code] = Math.min(cheapest[p.item_code] ?? Infinity, p.price);
+  const unavailable = data.items.filter((i) => !(i.item_code in cheapest)).length;
+  const splitTotal = unavailable ? null : Object.values(cheapest).reduce((a, b) => a + b, 0);
   const summary = h("div", { class: "small muted" },
-    `${data.stores.length} stores within ${place.radius} km · ${complete} sell the whole basket`
-    + (data.split_total != null ? ` · ${price(data.split_total)} if you bought each item where it is cheapest` : "")
-    + (data.unavailable.length ? ` · ${data.unavailable.length} item(s) sold nowhere nearby` : ""));
-  const entries = data.stores.map((s, i) => ({
+    `${plural(stores.length, "store", "stores")} within ${fmtRadius(place.radius)} · ${complete} ${complete === 1 ? "sells" : "sell"} the whole basket`
+    + (splitTotal != null ? ` · ${price(splitTotal)} if you bought each item where it is cheapest` : "")
+    + (unavailable ? ` · ${unavailable} item(s) sold nowhere nearby` : ""), hiddenNote(hiddenCount));
+  const entries = stores.map((s, i) => ({
     store: s.store,
-    card: storeCard(s, i === 0 && s.complete, names),
+    card: storeCard(s, i === 0 && s.complete, names, place),
     big: s === best && best.complete,
     faded: !s.complete,
     popup: `<b>${price(s.total)}</b> ${s.complete ? "" : `(missing ${s.missing.length})`}<br>${escapeHtml(storeLabel(s.store))}`,
@@ -441,13 +491,20 @@ async function showStores(place, loading, summary, entries) {
   } catch (e) { mapBox.replaceChildren(h("div", { class: "empty" }, e.message)); }
 }
 
-function plainStoreCard(store) {
+function plainStoreCard(store, place) {
   return h("div", { class: "card store-card", tabindex: 0 },
-    h("div", { class: "title store-name" }, chainDot(store), h("span", { dir: "auto" }, storeLabel(store))),
+    h("div", { class: "store-head" },
+      h("div", { class: "title store-name" }, chainDot(store), h("span", { dir: "auto" }, storeLabel(store))),
+      hideButton(store)),
     h("div", { class: "small muted" }, km(store), store.precision === "city" ? " (approximate location)" : ""));
 }
 
-function storeCard(s, isBest, names) {
+function hideButton(store) {
+  return h("button", { class: "small-btn hide-store", title: "Don't show this store again (undo from the summary line)",
+    onclick: (e) => { e.stopPropagation(); hideStore(store); nearbyPage(); } }, "Hide");
+}
+
+function storeCard(s, isBest, names, place) {
   const items = h("ul", { class: "small basket-prices" },
     ...s.prices.map((p) => h("li", {}, h("span", { dir: "auto" }, names[p.item_code]), h("span", {}, price(p.price)))),
     ...s.missing.map((code) => h("li", { class: "muted" }, h("span", { dir: "auto" }, names[code]), h("span", {}, "not sold"))));
@@ -457,7 +514,8 @@ function storeCard(s, isBest, names) {
         h("div", { class: "small muted" }, km(s.store), s.store.precision === "city" ? " (approximate location)" : "")),
       h("div", { class: "store-total" }, h("b", { class: "total" }, price(s.total)),
         h("div", {}, isBest ? h("span", { class: "pill offer" }, "cheapest") : s.complete ? null
-          : h("span", { class: "pill in-process" }, `missing ${s.missing.length}`)))),
+          : h("span", { class: "pill in-process" }, `missing ${s.missing.length}`)),
+        hideButton(s.store))),
     h("details", {}, h("summary", { class: "small muted" }, `${s.items_found} of ${s.items_found + s.missing.length} items`), items));
 }
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

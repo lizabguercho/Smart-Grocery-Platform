@@ -140,6 +140,10 @@ select { font: inherit; color: var(--text); background: var(--surface); border: 
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { border-radius: 999px; font-size: 13px; }
 .chip.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.chain-filter { align-items: center; }
+.chain-filter .chip { font-size: 12px; padding: 4px 10px; }
+.chain-filter .chip.off { opacity: .45; text-decoration: line-through; }
+button.hide-store { margin-top: 6px; color: var(--muted); }
 .chain-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .basket-list { list-style: none; margin: 10px 0 0; padding: 0; }
 .basket-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
