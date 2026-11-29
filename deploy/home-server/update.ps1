@@ -2,8 +2,11 @@
 # Run by hand, or every 15 minutes by the scheduled task (install-tasks.ps1). Same safety net as Ezri's:
 # after switching, the app must answer /health; if it doesn't, the previous version is put back and the failed
 # one is skipped (bad-image.txt) until CI publishes another. History: update.log.
+# Each run also pulls the newest scripts and compose.yaml (git pull), registers any scheduled task they add, and
+# reports the scheduled tasks and logs to the Admin page (common.ps1).
 $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
+. (Join-Path $PSScriptRoot "common.ps1")
 $log = Join-Path $PSScriptRoot "update.log"
 $badFile = Join-Path $PSScriptRoot "bad-image.txt"
 $image = "ghcr.io/lizabguercho/smart-grocery-platform"
@@ -47,6 +50,25 @@ function Describe($ref) {
     if (-not $commit) { return ($ref -replace "^sha256:", "").Substring(0, 12) }
     if ($message) { return "$commit ($message)" } else { return $commit }
 }
+# git pull of this checkout (C:\SmartGrocery\app), fast-forward only and never asking for a password: brings the
+# new scripts and compose.yaml with each merge. Returns "ok", "failed" (local changes? offline?) or "no git".
+function Update-Scripts {
+    $root = Join-Path $PSScriptRoot "..\.."
+    if (-not (Test-Path (Join-Path $root ".git")) -or -not (Get-Command git -ErrorAction SilentlyContinue)) { return "no git" }
+    $env:GIT_TERMINAL_PROMPT = "0"; $env:GCM_INTERACTIVE = "never"
+    $before = Invoke-Quiet { git -C $root rev-parse --short HEAD }
+    $pulled = Invoke-Quiet { git -C $root -c credential.interactive=never pull --ff-only --quiet }
+    if ($null -eq $pulled) { return "failed" }
+    $after = Invoke-Quiet { git -C $root rev-parse --short HEAD }
+    if ($before -and $after -and $before.Trim() -ne $after.Trim()) {
+        Log "Scripts updated: $($before.Trim()) -> $($after.Trim())"
+        try {
+            & (Join-Path $PSScriptRoot "install-tasks.ps1") -MissingOnly 6>&1 | ForEach-Object { Log $_ }
+        } catch { Log "Registering new scheduled tasks failed: $_" }
+    }
+    return "ok"
+}
+
 function Healthy {
     foreach ($i in 1..40) {
         try { return ((Invoke-RestMethod -Uri "http://127.0.0.1:$port/health" -TimeoutSec 5).status -eq "ok") }
@@ -56,7 +78,9 @@ function Healthy {
 }
 
 try {
+    $scripts = Update-Scripts
     if ($null -eq (Invoke-Quiet { docker info })) { Log "Docker is not running yet; skipping (Ezri's update task restarts it)."; exit 0 }
+    try { Publish-HostStatus @{ scripts_pull = $scripts } | Out-Null } catch { }   # the Admin page only; never blocks an update
     $current = RunningImage
     docker compose pull app db --quiet
     $latest = ImageId "${image}:${tag}"

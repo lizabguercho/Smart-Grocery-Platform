@@ -1,5 +1,8 @@
-// Admin page: database health, data refresh progress (ETA, live curve), batch log, past runs.
+// Admin page: database health, data refresh progress (ETA, live curve), batch log, past runs,
+// and (admin-monitoring.js) the PC's scheduled tasks, the "Refresh data" button, data health and the schema.
 // Polls every 5 s while a refresh runs, every 10 s otherwise; stops when you leave the page.
+
+import { qualityView, refreshDialog, schemaView, serverView } from "./admin-monitoring.js";
 
 const fmt = new Intl.NumberFormat("en-US");
 const SVG = "http://www.w3.org/2000/svg";
@@ -14,12 +17,32 @@ export async function adminPage(app, h, runId = null) {
   const refresh = h("div", {});
   const runs = h("div", {});
   const data = h("div", {});
+  const server = h("div", {});
+  const quality = h("div", {}, h("div", { class: "card empty" }, "Checking the data…"));
+  const schema = h("div", {});
   let dataAt = 0;
   app.replaceChildren(
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Admin"),
       h("div", { class: "sub muted" }, "Database health and data refreshes, live")),
       runId ? h("a", { href: "#/admin" }, "← Latest refresh") : null),
-    h("div", { class: "stack" }, refresh, data, health, runs));
+    h("div", { class: "stack" }, refresh, server, data, quality, health, schema, runs));
+
+  let lastQuality = null, schemaCard = null;   // the schema graph's hover uses the checks' join figures
+  const loadQuality = (fresh = false) => {
+    if (fresh) quality.replaceChildren(h("div", { class: "card empty" }, "Checking the data… (up to a minute)"));
+    get(`/api/admin/quality${fresh ? "?fresh=true" : ""}`)
+      .then((q) => { lastQuality = q; schemaCard?.setStats(q); quality.replaceChildren(qualityView(h, q, () => loadQuality(true))); })
+      .catch((e) => quality.replaceChildren(h("div", { class: "card empty" }, `The data checks failed: ${e.message}`)));
+  };
+  loadQuality();
+  get("/api/admin/schema").then((s) => {
+    schemaCard = schemaView(h, s);
+    if (lastQuality) schemaCard.setStats(lastQuality);
+    schema.replaceChildren(schemaCard);
+  }).catch(() => {});
+  const showServer = () => get("/api/admin/host")
+    .then((host) => server.replaceChildren(serverView(h, host, () => refreshDialog(h, showServer))))
+    .catch(() => {});
 
   const tick = async () => {
     if (!document.body.contains(refresh)) return stopAdmin();   // left the page
@@ -34,6 +57,7 @@ export async function adminPage(app, h, runId = null) {
       refresh.replaceChildren(run ? runView(h, run) : h("div", { class: "card empty" }, "No data refresh has run yet."));
       runs.replaceChildren(runsView(h, past));
       running = run?.status === "running";
+      showServer();
       if (Date.now() - dataAt > DATA_EVERY_MS) {
         dataAt = Date.now();
         get("/api/admin/data").then((d) => data.replaceChildren(dataView(h, d))).catch(() => { dataAt = 0; });

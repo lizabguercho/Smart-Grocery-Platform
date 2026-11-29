@@ -38,8 +38,10 @@ def test_apply_schema_runs_the_files_in_order() -> None:
     assert "grocery.product_chain_names" in executed[migrate.SCHEMA_FILES.index("13_product_chain_names.sql")]
     assert "grocery.product_external_data" in executed[migrate.SCHEMA_FILES.index("14_product_external_data.sql")]
     # The chains table and the new price_comparison columns come after the analytics layer.
-    assert "CREATE TABLE IF NOT EXISTS grocery.chains" in executed[-1]
-    assert "ADD COLUMN IF NOT EXISTS cheapest_chain_ids" in executed[-1]
+    assert "CREATE TABLE IF NOT EXISTS grocery.chains" in executed[migrate.SCHEMA_FILES.index("15_chains.sql")]
+    assert "ADD COLUMN IF NOT EXISTS cheapest_chain_ids" in executed[migrate.SCHEMA_FILES.index("15_chains.sql")]
+    # The refresh button's function reads etl_runs, so it comes after the monitoring tables.
+    assert "FUNCTION grocery.request_refresh()" in executed[-1]
 
 
 def test_reader_role_gets_only_select_and_a_read_only_default() -> None:

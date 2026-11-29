@@ -40,6 +40,7 @@ class FakeGroceryDatabase:
 
     rows: dict[str, list[tuple[Any, ...]]] = field(default_factory=dict)
     executed: list[tuple[str, tuple[Any, ...]]] = field(default_factory=list)
+    options: list[dict[str, Any]] = field(default_factory=list)
     opened: bool = False
 
     async def open(self) -> None:
@@ -49,18 +50,19 @@ class FakeGroceryDatabase:
         self.opened = False
 
     async def fetch_all(
-        self, sql: str, params: tuple[Any, ...] = ()
+        self, sql: str, params: tuple[Any, ...] = (), **options: Any
     ) -> list[tuple[Any, ...]]:
         self.executed.append((sql, tuple(params)))
+        self.options.append(options)
         for fragment, rows in self.rows.items():
             if fragment in sql:
                 return rows
         return []
 
     async def fetch_one(
-        self, sql: str, params: tuple[Any, ...] = ()
+        self, sql: str, params: tuple[Any, ...] = (), **options: Any
     ) -> tuple[Any, ...] | None:
-        rows = await self.fetch_all(sql, params)
+        rows = await self.fetch_all(sql, params, **options)
         return rows[0] if rows else None
 
     def params_for(self, fragment: str) -> tuple[Any, ...]:
