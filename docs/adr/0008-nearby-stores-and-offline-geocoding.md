@@ -49,6 +49,23 @@ rate-limit or block the home connection.
 6. **Map:** Leaflet, vendored in `web/vendor/leaflet` (no CDN at run
    time), with OpenStreetMap tiles and attribution.
 
+### How stores are matched
+
+Streets are not filed under a town in advance (OSM rarely says which town
+a street is in). The store's town gives a centre; its street is looked for
+among streets within 10 km, keeping only points nearer to that town than to
+any other (or within 2.5 km of its centre). Names are compared after
+normalising punctuation, dashes, quote marks and doubled vowel letters
+(קריית / קרית), then by close spelling, then by one name's words inside the
+other's (Jabotinsky / Zeev Jabotinsky). When a chain gives no city (code
+`0`), the town is taken from the store's name, then from the address.
+
+First run, 29 November 2026 (991 stores, 11 chains): 240 at the address
+(24%), 399 on the street (40%), 319 at the town centre (32%), 33 not placed
+(online-only stores, "unknown" addresses, neighbourhood-only names). House
+numbers are sparse in OSM for Israel, so most stores land on their street,
+not their door.
+
 ## Consequences
 
 - New branches have no location until the script is re-run and the CSV
