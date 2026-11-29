@@ -135,7 +135,7 @@ ORDER BY category
 
 # --- Web app (read-only, same rules as the tools) -------------------------
 
-SEARCH_PRODUCTS_WITH_PRICES_SQL = """
+_PRODUCT_WITH_PRICES_SELECT = """
 SELECT
     p.item_code,
     p.item_name,
@@ -153,11 +153,19 @@ SELECT
 FROM grocery.products AS p
 LEFT JOIN grocery.price_comparison AS pc
     ON pc.item_code = p.item_code
+"""
+
+SEARCH_PRODUCTS_WITH_PRICES_SQL = _PRODUCT_WITH_PRICES_SELECT + """
 WHERE p.item_name ILIKE %s
    OR p.item_name_en ILIKE %s
    OR p.item_code::text = %s
 ORDER BY (pc.item_code IS NOT NULL) DESC, length(p.item_name), p.item_name
 LIMIT %s
+"""
+
+# One product by its barcode (item_code, leading zeros already dropped).
+PRODUCT_BY_CODE_SQL = _PRODUCT_WITH_PRICES_SELECT + """
+WHERE p.item_code = %s
 """
 
 LAST_REFRESH_SQL = """
