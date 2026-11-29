@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from enum import IntEnum
 from pathlib import Path
+from typing import Annotated
 
 import pydantic
 from fastapi import APIRouter, FastAPI, Query, Request
@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from src.agent_platform.grocery.chains import CHAIN_PROFILES, profile_for_chain_id
 from src.agent_platform.grocery.nearby import (
+    APPROXIMATE,
     ItemPrice,
     NearbyStore,
     StoreBasket,
@@ -62,15 +63,22 @@ class ChainInfo(pydantic.BaseModel):
     name: str
 
 
-# Nearby search: the radius is a filter, chosen from these (km).
-class RadiusKm(IntEnum):
-    KM_5 = 5
-    KM_10 = 10
-    KM_15 = 15
-    KM_30 = 30
+# Nearby search: the radius is a filter, chosen from these (km). The short ones are walking range.
+ALLOWED_RADII_KM = (0.2, 0.5, 1.0, 5.0, 10.0, 15.0, 30.0)
+DEFAULT_RADIUS_KM = 1.0
+# Below this radius, stores placed only at their town's centre are left out: at walking
+# range, "0.0 km from you" would be a guess, not a distance.
+APPROXIMATE_MIN_RADIUS_KM = 5.0
 
 
-DEFAULT_RADIUS_KM = RadiusKm.KM_10
+def _allowed_radius(value: float) -> float:
+    if value not in ALLOWED_RADII_KM:
+        allowed = ", ".join(f"{r:g}" for r in ALLOWED_RADII_KM)
+        raise ValueError(f"radius_km must be one of {allowed}")
+    return value
+
+
+RadiusKm = Annotated[float, pydantic.AfterValidator(_allowed_radius)]
 MAX_BASKET_ITEMS = 100
 # A store's price counts only if published within this many days of the newest load.
 FRESH_PRICE_DAYS = 3
@@ -219,7 +227,7 @@ class BasketItem(pydantic.BaseModel):
 class BasketNearby(pydantic.BaseModel):
     """Stores in range ranked by basket price (complete baskets first)."""
 
-    radius_km: int
+    radius_km: float
     items: list[BasketItem]
     stores: list[StoreBasketOut]
     split_total: float | None
@@ -318,16 +326,22 @@ def build_web_router() -> APIRouter:
         ]
 
     async def nearby_stores_and_prices(
-        request: Request, item_codes: list[int], latitude: float, longitude: float, radius_km: int
+        request: Request, item_codes: list[int], latitude: float, longitude: float, radius_km: float
     ) -> tuple[list[NearbyStore], list[ItemPrice]]:
         database = request.app.state.platform.database
-        here = (latitude, longitude, int(radius_km))
-        store_rows = await database.fetch_all(NEARBY_STORES_SQL, here)
-        stores = [NearbyStore.from_row(row) for row in store_rows]
+        here = (latitude, longitude, radius_km)
+        stores = await stores_in_range(request, *here)
         if not stores:
             return [], []
         price_rows = await database.fetch_all(NEARBY_ITEM_PRICES_SQL, (*here, item_codes, FRESH_PRICE_DAYS))
         return stores, [ItemPrice.from_row(row) for row in price_rows]
+
+    async def stores_in_range(request: Request, latitude: float, longitude: float, radius_km: float) -> list[NearbyStore]:
+        rows = await request.app.state.platform.database.fetch_all(NEARBY_STORES_SQL, (latitude, longitude, radius_km))
+        stores = [NearbyStore.from_row(row) for row in rows]
+        if radius_km < APPROXIMATE_MIN_RADIUS_KM:
+            stores = [store for store in stores if store.precision != APPROXIMATE]
+        return stores
 
     @router.get(STORES_PATH, response_model=list[StoreInfo])
     async def all_stores(request: Request) -> list[StoreInfo]:
@@ -350,10 +364,12 @@ def build_web_router() -> APIRouter:
         lon: float = Query(ge=-180, le=180),
         radius_km: RadiusKm = DEFAULT_RADIUS_KM,
     ) -> list[NearbyStoreOut]:
-        """Stores within `radius_km` of (lat, lon), nearest first."""
+        """Stores within `radius_km` of (lat, lon), nearest first.
 
-        rows = await request.app.state.platform.database.fetch_all(NEARBY_STORES_SQL, (lat, lon, int(radius_km)))
-        return [_store_out(NearbyStore.from_row(row)) for row in rows]
+        Below 5 km, stores located only at their town's centre are left out.
+        """
+
+        return [_store_out(store) for store in await stores_in_range(request, lat, lon, radius_km)]
 
     @router.get(PRODUCT_STORES_PATH, response_model=ProductNearby)
     async def product_nearby(
@@ -391,7 +407,7 @@ def build_web_router() -> APIRouter:
         name_rows = await request.app.state.platform.database.fetch_all(PRODUCT_NAMES_SQL, (item_codes,))
         names = {row[0]: row for row in name_rows}
         return BasketNearby(
-            radius_km=int(basket.radius_km),
+            radius_km=basket.radius_km,
             items=[
                 BasketItem(
                     item_code=code,

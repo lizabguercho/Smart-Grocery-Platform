@@ -201,8 +201,26 @@ def test_nearby_stores_passes_location_and_radius(client) -> None:
     assert client.database.params_for(STORES_FRAGMENT) == (32.08, 34.78, 5)
 
 
+@pytest.mark.parametrize("radius", [0.2, 0.5, 1])
+def test_walking_range_leaves_out_stores_placed_at_a_town_centre(client, radius) -> None:
+    body = client.get("/api/stores/nearby", params={"lat": 32.08, "lon": 34.78, "radius_km": radius}).json()
+
+    assert [s["chain_id"] for s in body] == [SHUFERSAL]
+    assert client.database.params_for(STORES_FRAGMENT) == (32.08, 34.78, radius)
+
+
+def test_walking_range_basket_ignores_town_centre_stores(client) -> None:
+    body = client.post("/api/basket/nearby", json={
+        "item_codes": [MILK], "latitude": 32.08, "longitude": 34.78, "radius_km": 0.5,
+    }).json()
+
+    assert [s["store"]["chain_id"] for s in body["stores"]] == [SHUFERSAL]
+    assert body["radius_km"] == 0.5
+
+
 @pytest.mark.parametrize("params", [
-    {"lat": 32.08, "lon": 34.78, "radius_km": 7},     # not one of 5/10/15/30
+    {"lat": 32.08, "lon": 34.78, "radius_km": 7},     # not one of the offered radii
+    {"lat": 32.08, "lon": 34.78, "radius_km": 0.3},
     {"lat": 132.0, "lon": 34.78},                     # latitude out of range
     {"lon": 34.78},                                   # no latitude
 ])
@@ -211,7 +229,7 @@ def test_nearby_stores_rejects_bad_parameters(client, params) -> None:
 
 
 def test_product_nearby_is_cheapest_first_with_fresh_prices_only(client) -> None:
-    body = client.get(f"/api/products/{MILK}/stores", params={"lat": 32.08, "lon": 34.78}).json()
+    body = client.get(f"/api/products/{MILK}/stores", params={"lat": 32.08, "lon": 34.78, "radius_km": 5}).json()
 
     assert body["item_name_en"] == "Milk 3%"
     # The fake returns bread too; only the requested product is kept.
