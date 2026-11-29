@@ -34,3 +34,8 @@ sql/remote/remote_schema.sql
 
 # Data files exported or copied on the home server (product lists, category labels)
 deploy/home-server/*.csv
+
+# Home server: logs, lock and state written next to the scripts
+deploy/home-server/*.log
+deploy/home-server/refresh.lock
+deploy/home-server/bad-image.txt

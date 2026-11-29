@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Admin page monitoring. **Server**: the home PC's scheduled tasks (next and
+  last run, result), the last line of each log, free disk space, reported by
+  `update.ps1` into `grocery.host_status`. **Refresh data…** button: says which
+  chains lack today's files, asks for confirmation, then queues a request
+  (`grocery.request_refresh()`, the reader's only write) that the new
+  `SmartGrocery-Requests` task runs within a minute (`run-requests.ps1`).
+  **Data health**: cut names per source chain, missing names and categories,
+  impossible prices, chain coverage, keys that point nowhere, mostly empty
+  columns. **Schema**: tables, keys, enforced and by-name links, share of
+  NULLs per column (`/api/admin/schema|quality|host|refresh`,
+  `sql/16_monitoring.sql`)
+- `update.ps1` pulls the repository (fast-forward only) so new scripts and
+  `compose.yaml` reach the PC with each merge, and registers any new scheduled
+  task; `refresh-data.ps1` refuses to run twice at once
+
 - Carrefour (its own price site, `prices.carrefour.co.il`), Super Bareket
   (Bina Projects, `superbareket.binaprojects.com`) and Hatzi Hinam (its online
   shop's price page, `shop.hazi-hinam.co.il/Prices`) are extracted, loaded and

@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic_ai.models import Model
 
 from src.agent_platform.api.admin_routes import build_admin_router
+from src.agent_platform.api.monitoring_routes import build_monitoring_router
 from src.agent_platform.api.routes import build_router
 from src.agent_platform.api.web_routes import build_web_router, mount_web_app
 from src.agent_platform.chat_service.conversations import (
@@ -118,6 +119,7 @@ def create_app(
     app.include_router(build_router())
     app.include_router(build_web_router())
     app.include_router(build_admin_router())
+    app.include_router(build_monitoring_router())
 
     @app.exception_handler(ChatServiceError)
     async def handle_chat_service_error(

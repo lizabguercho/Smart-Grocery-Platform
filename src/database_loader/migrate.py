@@ -38,6 +38,7 @@ SCHEMA_FILES = (
     "13_product_chain_names.sql",
     "14_product_external_data.sql",
     "15_chains.sql",
+    "16_monitoring.sql",
 )
 
 SCHEMA_NAME = "grocery"
@@ -66,6 +67,8 @@ GRANT_SQLS = (
     "ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT SELECT ON TABLES TO {name}",
     # Read-only access to database statistics, for the Admin page (built-in role)
     "GRANT pg_monitor TO {name}",
+    # The Admin page's "Refresh data" button: queues a request, nothing else (sql/16_monitoring.sql)
+    "GRANT EXECUTE ON FUNCTION {schema}.request_refresh() TO {name}",
 )
 
 
