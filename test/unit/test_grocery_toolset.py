@@ -165,7 +165,7 @@ async def test_compare_prices_lists_every_chain_and_keeps_missing_ones_as_none(
     # A chain that does not stock the product must stay None, never become 0.0.
     assert prices["Rami Levy"] is None
     assert prices["Mahsanei HaShuk"] is None
-    assert len(result.prices) == 10
+    assert len(result.prices) == 11
     assert result.available_chain_count == 2
 
 
@@ -260,7 +260,7 @@ async def test_cheapest_chain_summary_clamps_an_impossible_minimum(toolset) -> N
 
     await call(toolset, "cheapest_chain_summary", database, minimum_chains=99)
 
-    assert database.params_for(CHEAPEST_SUMMARY) == (10,)
+    assert database.params_for(CHEAPEST_SUMMARY) == (11,)
 
 
 @pytest.mark.anyio
@@ -354,6 +354,7 @@ async def test_overview_reports_counts_and_categories(toolset) -> None:
         "Mahsanei HaShuk",
         "Carrefour",
         "Super Bareket",
+        "Hatzi Hinam",
     ]
 
 

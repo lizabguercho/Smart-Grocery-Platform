@@ -16,6 +16,8 @@ from pathlib import Path
 from src.data_extraction.data_extraction_config import (
     CARREFOUR_CHAIN_ID,
     CARREFOUR_PRICES_URL,
+    HATZI_HINAM_CHAIN_ID,
+    HATZI_HINAM_PRICES_URL,
     KESHET_TEAMIM_CHAIN_ID,
     KESHET_TEAMIM_PORTAL_USERNAME,
     MAHSANEI_HASHUK_CHAIN_ID,
@@ -47,7 +49,8 @@ class ChainSource:
         chain_id: Its GS1 chain id, the prefix of every file it publishes
             (and laibcatalog's `edi` parameter).
         portal_username: Public Cerberus portal account; empty elsewhere.
-        site_url: The chain's own price site (Carrefour) or Bina sub-domain.
+        site_url: The chain's own price site (Carrefour, Hatzi Hinam) or Bina
+            sub-domain.
         price_full_dir / stores_dir / promo_full_dir: Raw-data folders.
         skipped_promo_store_ids: Stores whose PromoFull files are skipped
             (Rami Levy's store 039 publishes an incompatible format).
@@ -123,4 +126,9 @@ CARREFOUR_SOURCE = chain_source(
 # Bina Projects.
 SUPER_BAREKET_SOURCE = chain_source(
     Chain.SUPER_BAREKET, SUPER_BAREKET_CHAIN_ID, site_url=SUPER_BAREKET_BINA_URL
+)
+
+# Hatzi Hinam's online shop price page.
+HATZI_HINAM_SOURCE = chain_source(
+    Chain.HATZI_HINAM, HATZI_HINAM_CHAIN_ID, site_url=HATZI_HINAM_PRICES_URL
 )

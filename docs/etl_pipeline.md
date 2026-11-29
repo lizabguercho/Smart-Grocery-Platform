@@ -18,9 +18,9 @@ extract → parse → load
 
 Callers choose a **chain** (`shufersal`, `rami_levy`, `victory`,
 `yochananof`, `osher_ad`, `tiv_taam`, `keshet_teamim`, `mahsanei_hashuk`,
-`carrefour`, `super_bareket`) and an
+`carrefour`, `super_bareket`, `hatzi_hinam`) and an
 **extract type** (`prices_full`, `stores`, or `promo_full`). PriceFull,
-Stores, and PromoFull are implemented for all ten chains, and the
+Stores, and PromoFull are implemented for all eleven chains, and the
 analytical tables compare all of them (see
 [ADR 0002](adr/0002-three-chains-and-extraction.md), 2026-11-29 updates).
 
@@ -91,7 +91,7 @@ uv run python -m src.etl --chain victory --extract promo_full --full
 
 | Flag | Meaning |
 |------|---------|
-| `--chain` | `shufersal`, `rami_levy`, `victory`, `yochananof`, `osher_ad`, `tiv_taam`, `keshet_teamim`, `mahsanei_hashuk`, `carrefour`, or `super_bareket` |
+| `--chain` | `shufersal`, `rami_levy`, `victory`, `yochananof`, `osher_ad`, `tiv_taam`, `keshet_teamim`, `mahsanei_hashuk`, `carrefour`, `super_bareket`, or `hatzi_hinam` |
 | `--extract` | `prices_full` (default), `stores`, or `promo_full` |
 | `--max-files` | Download cap after latest-per-store selection (default `3`) |
 | `--max-pages` | Shufersal listing-page cap (default `2`; ignored by other chains) |
@@ -114,6 +114,7 @@ uv run python -m src.etl --chain victory --extract promo_full --full
 | Mahsanei HaShuk | laibcatalog API, `edi=7290661400001` | `laibcatalog.co.il` | `data/raw/price_full/mahsanei_hashuk` | `data/raw/stores/mahsanei_hashuk` | `data/raw/promo_full/mahsanei_hashuk` |
 | Carrefour | Its own price site (file list in the page's script; today's folder only) | `prices.carrefour.co.il` | `data/raw/price_full/carrefour` | `data/raw/stores/carrefour` | `data/raw/promo_full/carrefour` |
 | Super Bareket | Bina Projects (JSON listing per type and date, two-step download) | `superbareket.binaprojects.com` | `data/raw/price_full/super_bareket` | `data/raw/stores/super_bareket` | `data/raw/promo_full/super_bareket` |
+| Hatzi Hinam | Its online shop's price page (paged HTML table per type and date, direct links) | `shop.hazi-hinam.co.il/Prices` | `data/raw/price_full/hatzi_hinam` | `data/raw/stores/hatzi_hinam` | `data/raw/promo_full/hatzi_hinam` |
 
 Each extract type has its own raw directory. Existing local files can be skipped
 on re-download. Downloaders keep one latest snapshot per store for the latest
@@ -130,8 +131,9 @@ chain id, public portal account, raw-data folders):
   2024 files next to today's.
 - `src/data_extraction/laibcatalog/`: API listing and download; the chain id
   is the `edi` parameter and the download folder.
-- `src/data_extraction/publishprice/` (Carrefour) and
-  `src/data_extraction/bina/` (Super Bareket): clients that list file names
+- `src/data_extraction/publishprice/` (Carrefour), `src/data_extraction/bina/`
+  (Super Bareket) and `src/data_extraction/pricepage/` (Hatzi Hinam, whose
+  Stores file is named `StoresFull…`): clients that list file names
   and download one by name. File selection and download are shared with
   Cerberus (`src/data_extraction/named_files.py`), and the extractors are
   `NamedFilesExtractor` subclasses (`source_extractor.py`). Carrefour's page

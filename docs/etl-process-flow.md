@@ -4,7 +4,7 @@ This is a working map of one pipeline run: **extract → parse → load**.
 
 PriceFull, Stores, and PromoFull are implemented for Shufersal, Rami Levy,
 Victory, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim, Mahsanei HaShuk,
-Carrefour and Super Bareket. Use this page to open the right source file. Architecture
+Carrefour, Super Bareket and Hatzi Hinam. Use this page to open the right source file. Architecture
 rules live in [etl_pipeline.md](etl_pipeline.md) and
 [ADR 0001](adr/0001-etl-pipeline-orchestration.md).
 
@@ -23,8 +23,8 @@ get files → read XML → save to PostgreSQL
 You choose:
 
 - **chain:** `shufersal`, `rami_levy`, `victory`, `yochananof`, `osher_ad`,
-  `tiv_taam`, `keshet_teamim`, `mahsanei_hashuk`, `carrefour`, or
-  `super_bareket`
+  `tiv_taam`, `keshet_teamim`, `mahsanei_hashuk`, `carrefour`,
+  `super_bareket`, or `hatzi_hinam`
 - **extract type:** `prices_full`, `stores`, or `promo_full`
 
 Example:
@@ -97,6 +97,7 @@ implements it. Each chain also overrides `extract_stores()`.
 | Mahsanei HaShuk | implemented (laibcatalog) | implemented | implemented |
 | Carrefour | implemented (its own price site) | implemented | implemented |
 | Super Bareket | implemented (Bina Projects) | implemented | implemented |
+| Hatzi Hinam | implemented (its shop's price page) | implemented | implemented |
 
 Cerberus and laibcatalog chains share one extractor per platform
 (`CerberusExtractor`, `LaibcatalogExtractor`, both built on

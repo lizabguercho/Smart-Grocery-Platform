@@ -122,7 +122,7 @@ documented limits.
 
 ### [next-chains.md](next-chains.md)
 
-Next steps after the ten-chain release: checking the first production
+Next steps after the eleven-chain release: checking the first production
 runs, the other Bina Projects chains, the scheduled tasks on the server,
 and the remaining three-column follow-ups.
 

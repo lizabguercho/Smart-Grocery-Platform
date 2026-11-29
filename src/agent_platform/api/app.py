@@ -33,7 +33,7 @@ LOGGER = logging.getLogger(__name__)
 
 API_TITLE = "Smart Grocery Platform chat service"
 API_DESCRIPTION = (
-    "Ask questions about grocery prices across ten Israeli supermarket "
+    "Ask questions about grocery prices across eleven Israeli supermarket "
     "chains. Answers come from skills plus read-only SQL over the shared "
     "analytical database."
 )

@@ -33,6 +33,7 @@ PRICE_FULL_FILENAME_PREFIX = "pricefull"
 STORES_FILE_GLOB = "*Stores*"
 STORES_FILE_LABEL = "Stores"
 STORES_FILENAME_PREFIX = "stores"
+STORES_FULL_FILENAME_PREFIX = "storesfull"  # Hatzi Hinam names its Stores file StoresFull...
 PROMO_FULL_FILE_GLOB = "*PromoFull*"
 PROMO_FULL_FILE_LABEL = "PromoFull"
 PROMO_FULL_FILENAME_PREFIX = "promofull"
@@ -140,6 +141,30 @@ BINA_PRICE_FULL_FILE_TYPE = 4
 BINA_PROMO_FULL_FILE_TYPE = 5
 BINA_TIMEOUT_SECONDS = 60
 BINA_DOWNLOAD_TIMEOUT_SECONDS = 120
+
+# Hatzi Hinam publishes on its online shop's price page: an HTML table filtered by date
+# and file type, split into pages; each row links to the file on Azure storage.
+HATZI_HINAM_CHAIN_ID = "7290700100008"
+HATZI_HINAM_PRICES_URL = "https://shop.hazi-hinam.co.il/Prices"
+PRICE_PAGE_DATE_PARAM = "d"
+PRICE_PAGE_TYPE_PARAM = "t"
+PRICE_PAGE_FILTER_PARAM = "f"
+PRICE_PAGE_FILTER_NONE = "null"
+PRICE_PAGE_PAGE_PARAM = "p"
+PRICE_PAGE_DATE_FORMAT = "%Y-%m-%d"
+PRICE_PAGE_PRICES_TYPE = 1  # Price and PriceFull
+PRICE_PAGE_PROMOS_TYPE = 2  # Promo and PromoFull
+PRICE_PAGE_STORES_TYPE = 3
+PRICE_PAGE_LINK_XPATH = "//table/tbody/tr/td[6]/a/@href"
+PRICE_PAGE_LAST_PAGE_XPATH = (
+    "(//li[contains(concat(' ', normalize-space(@class), ' '), ' pagination-item ')])"
+    "[last()]/a/@href"
+)
+PRICE_PAGE_NUMBER_PATTERN = r"[?&]p=(\d+)"
+PRICE_PAGE_MAX_PAGES = 50  # safety stop; a day had 1-2 pages per type
+PRICE_PAGE_LISTING_DAY_OFFSETS = (-1, 0, 1)  # around today's UTC date
+PRICE_PAGE_TIMEOUT_SECONDS = 60
+PRICE_PAGE_DOWNLOAD_TIMEOUT_SECONDS = 120
 
 # laibcatalog HTTP API (Matrix platform): Victory and Mahsanei HaShuk. The chain is
 # chosen with the `edi` parameter (its chain id), which is also the download folder.

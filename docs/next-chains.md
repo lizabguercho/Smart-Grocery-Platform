@@ -3,10 +3,10 @@
 Related: [ADR 0002](adr/0002-three-chains-and-extraction.md) ·
 [ETL pipeline](etl_pipeline.md) · [Documentation map](README.md)
 
-Status on 2026-11-29: ten chains load and are compared. Shufersal, Rami
+Status on 2026-11-29: eleven chains load and are compared. Shufersal, Rami
 Levy and Victory from the start; Yochananof, Osher Ad, Tiv Taam, Keshet
-Teamim and Mahsanei HaShuk (PRs #29, #31); Carrefour and Super Bareket, with
-the fix for Mahsanei HaShuk's non-numeric barcodes (the PR after #31). This
+Teamim and Mahsanei HaShuk (PRs #29, #31); Carrefour, Super Bareket and
+Hatzi Hinam, with the fix for Mahsanei HaShuk's non-numeric barcodes (#32). This
 page is the plan for what comes next. The project's rule still applies: only
 the files chains must publish by law, from the portals they publish them on;
 no storefront scraping, no contacting companies.
@@ -68,11 +68,11 @@ row, colour and name cap, as was done for Super Bareket.
 - **Market-share figure.** The first eight chains were roughly 40 % of all
   food retail sales (about ₪40 bn of ₪90–95 bn in 2025, from Globes, Dun's
   100 and USDA; the five smaller chains' revenue is an estimate); Carrefour
-  (₪3.2 bn per Globes) and Super Bareket add a few points. Before quoting it,
+  (₪3.2 bn per Globes), Super Bareket and Hatzi Hinam add a few points. Before quoting it,
   take each chain's 2025 revenue from its annual report or the Competition
   Authority.
 - **README and weekly-basket results** were computed on three chains and
-  still say so. Refresh them once the ten-chain data has a few days of
+  still say so. Refresh them once the eleven-chain data has a few days of
   history.
 
 Sources: [Globes](https://en.globes.co.il/en/article-victory-seeks-to-take-over-carrefour-israel-1001562700) ·

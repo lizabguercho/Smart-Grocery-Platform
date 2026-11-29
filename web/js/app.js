@@ -174,7 +174,7 @@ function chatPage() {
   send.addEventListener("click", ask);
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } });
   if (!thread.childElementCount) {
-    thread.append(h("div", { class: "msg notice" }, "Ask anything about supermarket prices: Shufersal, Rami Levy, Victory, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim, Mahsanei HaShuk, Carrefour, Super Bareket.",
+    thread.append(h("div", { class: "msg notice" }, "Ask anything about supermarket prices: Shufersal, Rami Levy, Victory, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim, Mahsanei HaShuk, Carrefour, Super Bareket, Hatzi Hinam.",
       h("div", { class: "suggestions" }, ...SUGGESTIONS.map((s) => h("button", { onclick: () => stream(s, send) }, s)))));
   }
   app.replaceChildren(

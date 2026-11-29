@@ -9,12 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Carrefour (its own price site, `prices.carrefour.co.il`) and Super Bareket
-  (Bina Projects, `superbareket.binaprojects.com`) are extracted, loaded and
-  compared: ten chains in all (`--chain carrefour|super_bareket`). Their file
-  selection and download share `src/data_extraction/named_files.py` with
-  Cerberus. Carrefour cuts product names at 20 characters, part of Super
-  Bareket's feed at 24 (added to `CHAIN_NAME_LENGTH_CAPS`)
+- Carrefour (its own price site, `prices.carrefour.co.il`), Super Bareket
+  (Bina Projects, `superbareket.binaprojects.com`) and Hatzi Hinam (its online
+  shop's price page, `shop.hazi-hinam.co.il/Prices`) are extracted, loaded and
+  compared: eleven chains in all (`--chain carrefour|super_bareket|hatzi_hinam`).
+  Their file selection and download share `src/data_extraction/named_files.py`
+  with Cerberus. Carrefour cuts product names at 20 characters, part of Super
+  Bareket's feed at 24 (added to `CHAIN_NAME_LENGTH_CAPS`); Hatzi Hinam
+  publishes full names
 
 ### Fixed
 

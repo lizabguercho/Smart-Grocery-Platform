@@ -92,7 +92,7 @@ def test_chains_lists_every_chain_in_display_order(client) -> None:
     assert [chain["slug"] for chain in body] == [
         "shufersal", "rami_levy", "victory", "yochananof",
         "osher_ad", "tiv_taam", "keshet_teamim", "mahsanei_hashuk",
-        "carrefour", "super_bareket",
+        "carrefour", "super_bareket", "hatzi_hinam",
     ]
 
 

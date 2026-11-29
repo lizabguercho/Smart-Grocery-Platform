@@ -17,6 +17,7 @@ from src.data_extraction.data_extraction_config import (
     PRICE_FULL_FILENAME_PREFIX,
     PROMO_FULL_FILENAME_PREFIX,
     STORES_FILENAME_PREFIX,
+    STORES_FULL_FILENAME_PREFIX,
 )
 from src.data_extraction.snapshots import (
     DailySnapshot,
@@ -43,7 +44,7 @@ class NamedFileClient(Protocol):
 def _snapshots_from_names(
     remote_names: list[str],
     parse_filename: FileNameParser,
-    name_prefix: str,
+    name_prefix: str | tuple[str, ...],
 ) -> list[DailySnapshot[str]]:
     snapshots: list[DailySnapshot[str]] = []
     for name in remote_names:
@@ -87,7 +88,10 @@ def select_latest_daily_store_snapshot_names(
         _snapshots_from_names(
             remote_names,
             parse_stores_filename,
-            STORES_FILENAME_PREFIX + source.chain_id,
+            (
+                STORES_FILENAME_PREFIX + source.chain_id,
+                STORES_FULL_FILENAME_PREFIX + source.chain_id,
+            ),
         )
     )
     return [snapshot.payload for snapshot in selected]

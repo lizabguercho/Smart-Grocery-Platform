@@ -57,6 +57,8 @@ from src.data_extraction.data_extraction_config import (
 # - Super Bareket: names up to 72 and 46.9 % longer than 24, but 1,534 names are
 #   exactly 24 against about 350 at each length around it: part of its feed cuts at
 #   24, so a 24-character name is probably cut.
+# - Hatzi Hinam (all 13 stores): names up to 100, 59.3 % longer than 24, no spike at
+#   any length: no cap.
 CHAIN_NAME_LENGTH_CAPS: Mapping[str, int] = {
     SHUFERSAL_CHAIN_ID: 24,
     RAMI_LEVY_CHAIN_ID: 20,

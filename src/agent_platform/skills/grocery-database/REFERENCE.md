@@ -7,12 +7,12 @@ per-store price history and promotions are not reachable from chat.
 ## grocery.price_comparison
 
 One row per comparable product: a barcode stocked by at least two of the
-ten chains.
+eleven chains.
 
 | Column | Meaning |
 |---|---|
 | `item_code` | Barcode, the product key |
-| `chain_count` | How many chains price it (2 to 10) |
+| `chain_count` | How many chains price it (2 to 11) |
 | `cheapest_price` | Lowest median price among those chains |
 | `cheapest_chain_ids` | Every chain at the lowest price; more than one is a tie |
 | `cheapest_chain` | Display label joining their names, e.g. `Rami Levy & Osher Ad` |

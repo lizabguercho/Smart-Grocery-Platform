@@ -14,6 +14,7 @@ from src.data_extraction.laibcatalog.extractor import (
 from src.data_extraction.parsers.price_full import PriceFullParser
 from src.data_extraction.parsers.promo_full import PromoFullParser
 from src.data_extraction.parsers.stores import StoresParser
+from src.data_extraction.pricepage.extractor import HatziHinamExtractor
 from src.data_extraction.publishprice.extractor import CarrefourExtractor
 from src.data_extraction.shufersal.extractor import ShufersalExtractor
 from src.database_loader.price_full_loader import PriceFullLoader
@@ -35,6 +36,7 @@ _EXTRACTORS: dict[Chain, type[ChainExtractor]] = {
     Chain.MAHSANEI_HASHUK: MahsaneiHashukExtractor,
     Chain.CARREFOUR: CarrefourExtractor,
     Chain.SUPER_BAREKET: SuperBareketExtractor,
+    Chain.HATZI_HINAM: HatziHinamExtractor,
 }
 
 

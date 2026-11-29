@@ -26,7 +26,7 @@ than guessing.
 
 **4. Report.** Give the price of each chain that stocks it, name the cheapest
 chain, and state the saving in both shekels and percent. `prices` lists all
-ten chains; a None price means the chain's file has no price for it, not a
+eleven chains; a None price means the chain's file has no price for it, not a
 price of zero. Mention the chains without a price briefly instead of listing
 each one.
 

@@ -13,6 +13,7 @@ from src.agent_platform.grocery.chains import (
 )
 from src.data_extraction.chain_sources import (
     CARREFOUR_SOURCE,
+    HATZI_HINAM_SOURCE,
     KESHET_TEAMIM_SOURCE,
     MAHSANEI_HASHUK_SOURCE,
     OSHER_AD_SOURCE,
@@ -58,6 +59,7 @@ def test_sql_seed_matches_the_profiles() -> None:
         MAHSANEI_HASHUK_SOURCE,
         CARREFOUR_SOURCE,
         SUPER_BAREKET_SOURCE,
+        HATZI_HINAM_SOURCE,
     ],
     ids=lambda source: source.chain.value,
 )
