@@ -16,6 +16,12 @@ const ZXING_FORMATS = ["EAN13", "EAN8", "UPCA", "UPCE"];
 const ZXING_MODULE = "/vendor/zxing-wasm/es/reader/index.js";
 const ZXING_WASM = "/vendor/zxing-wasm/reader/zxing_reader.wasm";
 const FRAME_INTERVAL_MS = 125;     // about 8 frames a second
+// Phone cameras can't focus closer than ~10-15 cm. Starting zoomed in lets you hold the phone
+// further back, where it can focus, with the barcode still filling the guide.
+const START_ZOOM = 2;
+const ZOOM_STEPS = [1, 2, 3];
+const TIP_AFTER_MS = 5000;         // no barcode read for this long: show a tip
+const REFOCUS_AFTER_MS = 1500;     // after a tap to focus, back to continuous autofocus
 const AGREEING_FRAMES = 2;         // the same code twice in a row before we trust it
 // The part of each frame that is decoded: full width, the middle 60% of the height. Wider than the
 // guide drawn on screen (the video is cropped to fill the screen), so a barcode near it still reads.
@@ -53,6 +59,85 @@ async function nativeDecoder() {
   };
 }
 
+// ---------------------------------------------------------------- tilted barcodes (zxing only)
+//
+// Measured on camera-like test frames: zxing reads a barcode only within ~4° of straight;
+// BarcodeDetector reads it at any angle. Estimating the angle and turning the frame straight
+// made zxing read all 35 angles from -85° to 85° (sharp frames, bars 3 px or wider).
+
+const MIN_TILT_DEGREES = 3;
+const TILT_OFFSETS = [0, 3, -3];   // the estimate is within ~2-4° of the real angle
+const TILT_SAMPLE_WIDTH = 320;     // the angle is estimated on a small grey copy
+const MIN_EDGE = 40;               // Sobel magnitude below this is noise, not an edge
+
+// The bars' angle from vertical, in degrees (-90..90), or null if the frame has no clear edges.
+// The most common edge direction (a histogram weighted by edge strength): the bars outnumber
+// the label's outline, which an average would be pulled towards.
+export function estimateTilt(source) {
+  const W = TILT_SAMPLE_WIDTH;
+  const H = Math.max(3, Math.round(source.height * W / source.width));
+  const small = document.createElement("canvas");
+  small.width = W;
+  small.height = H;
+  const g = small.getContext("2d", { willReadFrequently: true });
+  g.drawImage(source, 0, 0, W, H);
+  const rgba = g.getImageData(0, 0, W, H).data;
+  const grey = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) grey[i] = 0.299 * rgba[4 * i] + 0.587 * rgba[4 * i + 1] + 0.114 * rgba[4 * i + 2];
+  const bins = new Float32Array(180);
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      const gx = grey[i - W + 1] + 2 * grey[i + 1] + grey[i + W + 1] - grey[i - W - 1] - 2 * grey[i - 1] - grey[i + W - 1];
+      const gy = grey[i + W - 1] + 2 * grey[i + W] + grey[i + W + 1] - grey[i - W - 1] - 2 * grey[i - W] - grey[i - W + 1];
+      const strength = Math.hypot(gx, gy);
+      if (strength < MIN_EDGE) continue;
+      const degrees = ((Math.atan2(gy, gx) * 180 / Math.PI) % 180 + 180) % 180;
+      bins[Math.floor(degrees) % 180] += strength;
+    }
+  }
+  const at = (b) => bins[(b + 180) % 180];
+  let peak = 0;
+  let peakWeight = 0;
+  for (let b = 0; b < 180; b++) {
+    let weight = 0;
+    for (let k = -3; k <= 3; k++) weight += at(b + k);
+    if (weight > peakWeight) { peakWeight = weight; peak = b; }
+  }
+  if (!peakWeight) return null;
+  let sum = 0;
+  let weight = 0;
+  for (let k = -4; k <= 4; k++) { sum += (peak + k + 0.5) * at(peak + k); weight += at(peak + k); }
+  const angle = sum / weight;
+  return angle > 90 ? angle - 180 : angle;
+}
+
+// A copy of `source` turned by `degrees` around its centre (grey where the corners were).
+function turned(source, degrees) {
+  const out = document.createElement("canvas");
+  out.width = source.width;
+  out.height = source.height;
+  const g = out.getContext("2d", { willReadFrequently: true });
+  g.imageSmoothingQuality = "high";
+  g.fillStyle = "#808080";
+  g.fillRect(0, 0, out.width, out.height);
+  g.translate(out.width / 2, out.height / 2);
+  g.rotate(degrees * Math.PI / 180);
+  g.drawImage(source, -source.width / 2, -source.height / 2);
+  return out;
+}
+
+const MAX_PHOTO_SIDE = 2000;
+async function canvasFromImage(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const scale = Math.min(1, MAX_PHOTO_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
 let zxingPromise = null;
 function zxingDecoder() {
   zxingPromise ??= import(ZXING_MODULE).then((zxing) => {
@@ -66,15 +151,26 @@ function zxingDecoder() {
       formats: ZXING_FORMATS, tryHarder: true, maxNumberOfSymbols: 1,
       tryDownscale: true, downscaleFactor: 2, downscaleThreshold: 200,
     };
+    const read = async (canvas) => {
+      const pixels = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
+      const [hit] = await zxing.readBarcodes(pixels, options);
+      return hit?.isValid ? digitsOnly(hit.text) : null;
+    };
     return {
       name: "zxing-wasm",
       async decode(source) {
-        let input = source;
-        if (source instanceof HTMLCanvasElement) {
-          input = source.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, source.width, source.height);
+        const canvas = source instanceof Blob ? await canvasFromImage(source) : source;
+        // ZXing reads 1D barcodes along rows: it fails once one is tilted by more than ~4°.
+        // So: as is, then turned straight by the bars' estimated angle (± a little).
+        const straight = await read(canvas);
+        if (straight) return straight;
+        const tilt = estimateTilt(canvas);
+        if (tilt === null || Math.abs(tilt) < MIN_TILT_DEGREES) return null;
+        for (const offset of TILT_OFFSETS) {
+          const code = await read(turned(canvas, -(tilt + offset)));
+          if (code) return code;
         }
-        const [hit] = await zxing.readBarcodes(input, options);
-        return hit?.isValid ? digitsOnly(hit.text) : null;
+        return null;
       },
     };
   }).catch((e) => { zxingPromise = null; throw e; });
@@ -110,6 +206,7 @@ export function openScanner({ onCode }) {
   const video = el("video", { playsinline: "", muted: "", autoplay: "" });
   video.muted = true;
   const status = el("div", { class: "scan-status" }, "Starting the camera…");
+  const tools = el("div", { class: "scan-tools" });  // zoom and torch, when the camera offers them
   const sheet = el("div", { class: "scan-sheet", hidden: "" });
   const typed = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", placeholder: "Barcode digits", autocomplete: "off" });
   const typeForm = el("form", { class: "scan-type", hidden: "", onsubmit: (e) => {
@@ -125,7 +222,7 @@ export function openScanner({ onCode }) {
     if (file) decodePhoto(file);
   } });
   const overlay = el("div", { class: "scanner", role: "dialog", "aria-label": "Scan a barcode" },
-    el("div", { class: "scan-view" }, video, el("div", { class: "scan-guide" }), status),
+    el("div", { class: "scan-view", onclick: (e) => focusAt(e) }, video, el("div", { class: "scan-guide" }), tools, status),
     sheet,
     el("div", { class: "scan-actions" },
       el("button", { onclick: () => { typeForm.hidden = !typeForm.hidden; if (!typeForm.hidden) typed.focus(); } }, "⌨︎ Type it"),
@@ -143,6 +240,75 @@ export function openScanner({ onCode }) {
   let last = null;
   let agreeing = 0;
   let decoderPromise = getDecoder();
+  let track = null;
+  let capabilities = {};
+  let zoom = null;
+  let torch = false;
+  let tipTimer = null;
+  let refocusTimer = null;
+
+  // Whatever this camera can do among focus, zoom and torch (Chrome on Android offers all three;
+  // Safari on iPhone some, depending on the version). Anything unsupported is simply skipped.
+  async function tuneCamera() {
+    track = stream.getVideoTracks()[0];
+    capabilities = track.getCapabilities?.() ?? {};
+    const advanced = {};
+    if (capabilities.focusMode?.includes("continuous")) advanced.focusMode = "continuous";
+    if (capabilities.zoom) {
+      zoom = Math.min(Math.max(START_ZOOM, capabilities.zoom.min), capabilities.zoom.max);
+      advanced.zoom = zoom;
+    }
+    if (Object.keys(advanced).length) await track.applyConstraints({ advanced: [advanced] }).catch(() => {});
+    drawTools();
+  }
+
+  function drawTools() {
+    const buttons = [];
+    if (capabilities.zoom) {
+      for (const step of ZOOM_STEPS.filter((z) => z >= capabilities.zoom.min && z <= capabilities.zoom.max)) {
+        buttons.push(el("button", { class: step === zoom ? "active" : "", onclick: (e) => { e.stopPropagation(); setZoom(step); } }, `${step}×`));
+      }
+    }
+    if (capabilities.torch) {
+      buttons.push(el("button", { class: torch ? "active" : "", onclick: (e) => { e.stopPropagation(); setTorch(!torch); } }, "🔦"));
+    }
+    tools.replaceChildren(...buttons);
+  }
+
+  async function setZoom(value) {
+    zoom = value;
+    await track?.applyConstraints({ advanced: [{ zoom: value }] }).catch(() => {});
+    drawTools();
+  }
+
+  async function setTorch(on) {
+    torch = on;
+    await track?.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {});
+    drawTools();
+  }
+
+  // Tap the picture to focus there (where the camera supports a focus point), then back to continuous.
+  async function focusAt(event) {
+    if (!track || !capabilities.focusMode?.includes("single-shot")) return;
+    const box = video.getBoundingClientRect();
+    const point = { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+    await track.applyConstraints({ advanced: [{ focusMode: "single-shot", pointsOfInterest: [point] }] }).catch(() => {});
+    clearTimeout(refocusTimer);
+    refocusTimer = setTimeout(() => {
+      track?.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+    }, REFOCUS_AFTER_MS);
+  }
+
+  function armTip() {
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => {
+      if (!paused && stream) {
+        status.textContent = capabilities.zoom
+          ? "Not reading? Step back until the bars look sharp, or try another zoom. Avoid glare."
+          : "Not reading? Hold the phone 20–30 cm away so the bars look sharp. Avoid glare.";
+      }
+    }, TIP_AFTER_MS);
+  }
 
   async function startCamera() {
     if (stream || closed) return;
@@ -152,12 +318,15 @@ export function openScanner({ onCode }) {
     }
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
+        // 1080p: more pixels per bar, so a barcode further away (in focus) still reads.
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
       });
       if (closed) { stopCamera(); return; }
       video.srcObject = stream;
       await video.play().catch(() => {});
+      await tuneCamera();
       status.textContent = "Point at the barcode";
+      armTip();
       tick();
     } catch (e) {
       status.textContent = e.name === "NotAllowedError"
@@ -168,7 +337,11 @@ export function openScanner({ onCode }) {
 
   function stopCamera() {
     clearTimeout(timer);
+    clearTimeout(tipTimer);
+    clearTimeout(refocusTimer);
     timer = null;
+    track = null;
+    torch = false;
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
     video.srcObject = null;
@@ -210,6 +383,7 @@ export function openScanner({ onCode }) {
   function found(code) {
     paused = true;
     clearTimeout(timer);
+    clearTimeout(tipTimer);
     last = null;
     agreeing = 0;
     navigator.vibrate?.(60);
@@ -234,7 +408,7 @@ export function openScanner({ onCode }) {
       sheet.replaceChildren();
       paused = false;
       status.textContent = "Point at the barcode";
-      if (stream) tick(); else startCamera();
+      if (stream) { armTip(); tick(); } else startCamera();
     },
     close() {
       if (closed) return;
