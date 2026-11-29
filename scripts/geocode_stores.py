@@ -5,10 +5,12 @@ next deployment's `migrate` loads it into grocery.store_locations.
 
 Inputs (both downloaded once, by hand, into data/raw/geo/, which git ignores):
 
-- OpenStreetMap extract of Israel, from Geofabrik:
+- OpenStreetMap extract of Israel, from Geofabrik (~120 MB):
   https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
-- CBS localities list (locality code -> Hebrew and English name), the CSV
-  of the "יישובים בישראל" dataset on data.gov.il.
+- CBS localities list (locality code -> Hebrew and English name), from
+  data.gov.il in one request, saved as CSV with the columns
+  סמל_ישוב, שם_ישוב, שם_ישוב_לועזי:
+  https://data.gov.il/api/3/action/datastore_search?resource_id=5c78e9fa-c2e2-4771-93ff-7f400a12f7ba&limit=5000
 
 The store list comes from the app's read-only API (or a saved copy of it):
 
@@ -58,7 +60,10 @@ def read_stores(source: str) -> list[StoreAddress]:
             rows = json.load(response)
     else:
         rows = json.loads(Path(source).read_text(encoding="utf-8"))
-    return [StoreAddress(int(r["chain_id"]), int(r["store_id"]), r.get("address"), r.get("city")) for r in rows]
+    return [
+        StoreAddress(int(r["chain_id"]), int(r["store_id"]), r.get("address"), r.get("city"), r.get("store_name"))
+        for r in rows
+    ]
 
 
 def read_localities(path: Path) -> Localities:
@@ -84,7 +89,7 @@ def read_localities(path: Path) -> Localities:
 def write_locations(path: Path, located: list[GeocodedStore]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
+        writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(CSV_COLUMNS)
         for s in sorted(located, key=lambda s: (s.chain_id, s.store_id)):
             writer.writerow((s.chain_id, s.store_id, f"{s.latitude:.6f}", f"{s.longitude:.6f}", s.precision, s.source))
@@ -122,8 +127,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {precision:8} {counts[precision]:4}  ({100 * counts[precision] / total:.0f}%)")
     print(f"  {'unplaced':8} {len(unplaced):4}")
     fuzzy = sum(1 for s in located if s.source == "osm-fuzzy")
-    if fuzzy:
-        print(f"  ({fuzzy} matched a close street spelling)")
+    partial = sum(1 for s in located if s.source == "osm-partial")
+    if fuzzy or partial:
+        print(f"  ({fuzzy} matched a close street spelling, {partial} part of a street name)")
     for store in unplaced:
         print(f"  unplaced: chain {store.chain_id} store {store.store_id}: {store.address!r}, {store.city!r}")
     return 0
