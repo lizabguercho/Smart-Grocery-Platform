@@ -22,6 +22,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 COPY sql ./sql
 COPY web ./web
+# Store coordinates, loaded by migrate (scripts/geocode_stores.py writes the file)
+COPY data/reference ./data/reference
 
 # Unprivileged user; downloaded supermarket files and the saved category model live in volumes
 RUN useradd --create-home --uid 10001 app \

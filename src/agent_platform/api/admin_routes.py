@@ -82,6 +82,8 @@ class DataBreakdown(pydantic.BaseModel):
     products: int
     comparable_products: int
     in_three_or_more_chains: int
+    # Not in data/reference/store_locations.csv yet, so missing from nearby search
+    stores_without_location: int
     chains: list[ChainData]
 
 
@@ -193,6 +195,7 @@ def build_admin_router() -> APIRouter:
         chains = await database.fetch_all(DATA_BREAKDOWN_SQL)
         return DataBreakdown(
             products=totals[0], comparable_products=totals[1], in_three_or_more_chains=totals[2],
+            stores_without_location=totals[3],
             chains=[
                 ChainData(
                     chain_id=row[0], chain=row[1], stores=row[2], stores_with_prices=row[3],

@@ -136,6 +136,7 @@ function dataView(h, d) {
       stat(fmt.format(d.products), "products (barcodes)"),
       stat(fmt.format(d.comparable_products), "comparable: in 2+ chains"),
       stat(fmt.format(d.in_three_or_more_chains), "in 3+ chains"),
+      stat(fmt.format(d.stores_without_location), "stores without a location (not in Nearby)"),
       stat(fmt.format(current), "current prices"),
       stat(fmt.format(sum("price_changes")), `price changes recorded · ${fmt.format(sum("price_changes_7_days"))} in 7 days`)),
     h("div", { class: "table-wrap", style: "margin-top:14px" }, h("table", {},
