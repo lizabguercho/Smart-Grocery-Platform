@@ -1,19 +1,58 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from src.data_extraction.models import PriceFullProduct, Promotion, Store
 from src.database_loader.connection import get_connection
 from src.database_loader.product_names import ChainItemName, choose_item_names
 
+# item_code is a BIGINT key. Some feeds publish codes that are not numbers
+# (Mahsanei HaShuk: "S2S5S7G9J7H2", "5ץ99", "*"); one such row would make the
+# database reject its whole batch, so those rows are skipped. 18 digits always
+# fit in a BIGINT (max 9,223,372,036,854,775,807).
+NUMERIC_ITEM_CODE = re.compile(r"[0-9]{1,18}")
+SKIPPED_ITEM_CODES_MESSAGE = (
+    "Skipped {count} row(s) whose item code is not a number (e.g. {examples})."
+)
+SKIPPED_EXAMPLES = 3
+
+
+def numeric_item_code(value: str | None) -> str | None:
+    """Return the item code stripped if it is a plain number that fits a BIGINT, else None."""
+
+    if value is None:
+        return None
+    code = value.strip()
+    return code if NUMERIC_ITEM_CODE.fullmatch(code) else None
+
 
 def load_products_to_staging(products: list[PriceFullProduct]) -> None:
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute("TRUNCATE TABLE grocery.products_staging;")
+        usable = [
+            (code, product)
+            for product in products
+            if (code := numeric_item_code(product.item_code)) is not None
+        ]
+        if len(usable) < len(products):
+            examples = sorted(
+                {
+                    repr(product.item_code)
+                    for product in products
+                    if numeric_item_code(product.item_code) is None
+                }
+            )[:SKIPPED_EXAMPLES]
+            print(
+                SKIPPED_ITEM_CODES_MESSAGE.format(
+                    count=len(products) - len(usable), examples=", ".join(examples)
+                ),
+                flush=True,
+            )
         # Convert all PriceFullProduct objects into tuples
         rows = [
             (
-                product.item_code,
+                code,
                 product.item_name,
                 product.manufacture_name,
                 product.manufacture_country,
@@ -36,7 +75,7 @@ def load_products_to_staging(products: list[PriceFullProduct]) -> None:
                 product.source_file,
                 product.extraction_date,
             )
-            for product in products
+            for code, product in usable
         ]
         cur.executemany(
             """

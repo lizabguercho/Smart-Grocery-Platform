@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from src.data_extraction.bina.extractor import SuperBareketExtractor
 from src.data_extraction.cerberus.extractor import (
     KeshetTeamimExtractor,
     OsherAdExtractor,
@@ -16,6 +17,7 @@ from src.data_extraction.laibcatalog.extractor import (
 from src.data_extraction.parsers.price_full import PriceFullParser
 from src.data_extraction.parsers.promo_full import PromoFullParser
 from src.data_extraction.parsers.stores import StoresParser
+from src.data_extraction.publishprice.extractor import CarrefourExtractor
 from src.data_extraction.shufersal.extractor import ShufersalExtractor
 from src.database_loader.price_full_loader import PriceFullLoader
 from src.database_loader.promotions_loader import PromoFullLoader
@@ -33,6 +35,8 @@ CHAIN_EXTRACTORS = (
     (Chain.TIV_TAAM, TivTaamExtractor),
     (Chain.KESHET_TEAMIM, KeshetTeamimExtractor),
     (Chain.MAHSANEI_HASHUK, MahsaneiHashukExtractor),
+    (Chain.CARREFOUR, CarrefourExtractor),
+    (Chain.SUPER_BAREKET, SuperBareketExtractor),
 )
 
 

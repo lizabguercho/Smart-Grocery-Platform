@@ -2,8 +2,8 @@
 
 The same barcode (``item_code``) is sold by several chains, and each chain
 publishes its own ``ItemName``. Some feeds cut names at a fixed length
-(Shufersal at 24 characters; Rami Levy, Osher Ad, Keshet Teamim and
-Yochananof at 20), so keeping "the name from the last file
+(Shufersal, and part of Super Bareket's feed, at 24 characters; Rami Levy,
+Osher Ad, Keshet Teamim, Yochananof and Carrefour at 20), so keeping "the name from the last file
 loaded" throws away the full name another chain publishes.
 
 Rule, applied per item_code:
@@ -30,10 +30,12 @@ from datetime import date
 from enum import Enum
 
 from src.data_extraction.data_extraction_config import (
+    CARREFOUR_CHAIN_ID,
     KESHET_TEAMIM_CHAIN_ID,
     OSHER_AD_CHAIN_ID,
     RAMI_LEVY_CHAIN_ID,
     SHUFERSAL_CHAIN_ID,
+    SUPER_BAREKET_CHAIN_ID,
     YOCHANANOF_CHAIN_ID,
 )
 
@@ -50,12 +52,19 @@ from src.data_extraction.data_extraction_config import (
 #   so the feed cuts at 20 with rare exceptions.
 # - Tiv Taam: names up to 49, 69.1 % longer than 24, 4.4 % at 20: no cap.
 # - Mahsanei HaShuk: names up to 50, 34.5 % longer than 24, 5.9 % at 20: no cap.
+# Sample of 3 stores each, 2026-11-29:
+# - Carrefour: no name longer than 20, 69.2 % exactly 20 (14,887 names).
+# - Super Bareket: names up to 72 and 46.9 % longer than 24, but 1,534 names are
+#   exactly 24 against about 350 at each length around it: part of its feed cuts at
+#   24, so a 24-character name is probably cut.
 CHAIN_NAME_LENGTH_CAPS: Mapping[str, int] = {
     SHUFERSAL_CHAIN_ID: 24,
     RAMI_LEVY_CHAIN_ID: 20,
     OSHER_AD_CHAIN_ID: 20,
     KESHET_TEAMIM_CHAIN_ID: 20,
     YOCHANANOF_CHAIN_ID: 20,
+    CARREFOUR_CHAIN_ID: 20,
+    SUPER_BAREKET_CHAIN_ID: 24,
 }
 
 

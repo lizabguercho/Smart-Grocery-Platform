@@ -11,11 +11,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from src.data_extraction.data_extraction_config import (
+    CARREFOUR_CHAIN_ID,
     KESHET_TEAMIM_CHAIN_ID,
     MAHSANEI_HASHUK_CHAIN_ID,
     OSHER_AD_CHAIN_ID,
     RAMI_LEVY_CHAIN_ID,
     SHUFERSAL_CHAIN_ID,
+    SUPER_BAREKET_CHAIN_ID,
     TIV_TAAM_CHAIN_ID,
     VICTORY_CHAIN_ID,
     YOCHANANOF_CHAIN_ID,
@@ -45,6 +47,8 @@ CHAIN_PROFILES: tuple[ChainProfile, ...] = (
     ChainProfile(Chain.TIV_TAAM, int(TIV_TAAM_CHAIN_ID), "Tiv Taam"),
     ChainProfile(Chain.KESHET_TEAMIM, int(KESHET_TEAMIM_CHAIN_ID), "Keshet Teamim"),
     ChainProfile(Chain.MAHSANEI_HASHUK, int(MAHSANEI_HASHUK_CHAIN_ID), "Mahsanei HaShuk"),
+    ChainProfile(Chain.CARREFOUR, int(CARREFOUR_CHAIN_ID), "Carrefour"),
+    ChainProfile(Chain.SUPER_BAREKET, int(SUPER_BAREKET_CHAIN_ID), "Super Bareket"),
 )
 
 CHAIN_COUNT = len(CHAIN_PROFILES)

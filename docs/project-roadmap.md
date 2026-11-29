@@ -165,3 +165,4 @@ These are methodology choices, not a backlog:
 | Basket | [weekly_basket_results.md](weekly_basket_results.md) |
 | Chat | [agent_platform.md](agent_platform.md) |
 | Decisions | ADRs 0001–0007 |
+| Next chains | [next-chains.md](next-chains.md) |

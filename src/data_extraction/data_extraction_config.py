@@ -106,6 +106,41 @@ OPEN_FOOD_FACTS_USER_AGENT = "smart-grocery-platform/0.1 (personal price-compari
 OPEN_FOOD_FACTS_TIMEOUT_SECONDS = 120
 OPEN_FOOD_FACTS_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 
+# Carrefour publishes on its own price site (a "PublishPrice" page). The file list of
+# today's folder is written into the page's script; older folders cannot be listed.
+CARREFOUR_CHAIN_ID = "7290055700007"
+CARREFOUR_PRICES_URL = "https://prices.carrefour.co.il/"
+PUBLISHPRICE_PATH_PATTERN = r"const path = '(\d+)'"
+PUBLISHPRICE_FILES_PATTERN = r"const files = (\[.*?\]);?\s*\n"
+PUBLISHPRICE_FILE_NAME_KEY = "name"
+PUBLISHPRICE_TIMEOUT_SECONDS = 60
+PUBLISHPRICE_DOWNLOAD_TIMEOUT_SECONDS = 120
+
+# Bina Projects (Super Bareket; also King Store, Maayan 2000, Zol VeBegadol, ...): one
+# sub-domain per chain. The listing is JSON, at most 1,000 rows, so it is asked per file
+# type and per date; a download first returns the file's real address (SPath).
+SUPER_BAREKET_CHAIN_ID = "7290875100001"
+SUPER_BAREKET_BINA_URL = "https://superbareket.binaprojects.com/"
+BINA_LISTING_PAGE = "MainIO_Hok.aspx"
+BINA_DOWNLOAD_PAGE = "Download.aspx"
+BINA_CHAIN_PARAM = "_"
+BINA_NETWORK_PARAM = "wReshet"
+BINA_ALL_NETWORKS = "הכל"
+BINA_FILE_TYPE_PARAM = "WFileType"
+BINA_DATE_PARAM = "WDate"
+BINA_STORE_PARAM = "WStore"
+BINA_DOWNLOAD_NAME_PARAM = "FileNm"
+BINA_FILE_NAME_KEY = "FileNm"
+BINA_DOWNLOAD_PATH_KEY = "SPath"
+BINA_DATE_FORMAT = "%d/%m/%Y"
+# Dates asked for, around today's UTC date (the Israeli date is today's or tomorrow's).
+BINA_LISTING_DAY_OFFSETS = (-1, 0, 1)
+BINA_STORES_FILE_TYPE = 1
+BINA_PRICE_FULL_FILE_TYPE = 4
+BINA_PROMO_FULL_FILE_TYPE = 5
+BINA_TIMEOUT_SECONDS = 60
+BINA_DOWNLOAD_TIMEOUT_SECONDS = 120
+
 # laibcatalog HTTP API (Matrix platform): Victory and Mahsanei HaShuk. The chain is
 # chosen with the `edi` parameter (its chain id), which is also the download folder.
 LAIBCATALOG_BASE_URL = "https://laibcatalog.co.il"

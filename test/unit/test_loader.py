@@ -1,6 +1,8 @@
 from datetime import date
 
-from src.data_extraction.models import Store
+import pytest
+
+from src.data_extraction.models import PriceFullProduct, Store
 from src.database_loader.loader import (
     CLOSED_PRICES_SQL,
     CORRECTED_PRICES_SQL,
@@ -12,7 +14,9 @@ from src.database_loader.loader import (
     clear_staging,
     load_product_prices,
     load_products,
+    load_products_to_staging,
     load_stores,
+    numeric_item_code,
     refresh_product_names,
 )
 
@@ -163,3 +167,48 @@ def test_load_stores_skips_rows_missing_keys(
     insert_sql, rows = cursor.executed[0]
     assert "INSERT INTO grocery.stores" in insert_sql
     assert rows == []
+
+
+def _product(item_code: str | None) -> PriceFullProduct:
+    fields = dict.fromkeys(PriceFullProduct.__dataclass_fields__)
+    fields.update(
+        item_code=item_code,
+        item_price="5.90",
+        store_id="001",
+        chain_id="7290661400001",
+        source_file="PriceFull7290661400001-001-001-20261129-042042.gz",
+        extraction_date="2026-11-29",
+    )
+    return PriceFullProduct(**fields)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("7290000000001", "7290000000001"),
+        (" 353 ", "353"),
+        ("S2S5S7G9J7H2", None),  # real Mahsanei HaShuk codes, 2026-11-29
+        ("5ץ99", None),
+        ("*", None),
+        ("", None),
+        (None, None),
+        ("1" * 19, None),  # would overflow BIGINT
+        ("٣٥٣", None),  # non-ASCII digits
+    ],
+)
+def test_numeric_item_code(raw: str | None, expected: str | None) -> None:
+    assert numeric_item_code(raw) == expected
+
+
+def test_staging_skips_rows_with_non_numeric_item_codes(
+    patch_loader_connection, capsys
+) -> None:
+    _, cursor = patch_loader_connection
+
+    load_products_to_staging(
+        [_product("353"), _product("S2S5S7G9J7H2"), _product(" 505 "), _product("*")]
+    )
+
+    _, rows = next(entry for entry in cursor.executed if "INSERT INTO grocery.products_staging" in entry[0])
+    assert [row[0] for row in rows] == ["353", "505"]
+    assert "Skipped 2 row(s) whose item code is not a number" in capsys.readouterr().out

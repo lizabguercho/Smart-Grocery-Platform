@@ -3,10 +3,12 @@ from pathlib import Path
 import pytest
 
 from src.data_extraction.chain_sources import (
+    CARREFOUR_SOURCE,
     KESHET_TEAMIM_SOURCE,
     MAHSANEI_HASHUK_SOURCE,
     OSHER_AD_SOURCE,
     RAMI_LEVY_SOURCE,
+    SUPER_BAREKET_SOURCE,
     TIV_TAAM_SOURCE,
     VICTORY_SOURCE,
     YOCHANANOF_SOURCE,
@@ -26,6 +28,8 @@ SOURCES = (
     TIV_TAAM_SOURCE,
     KESHET_TEAMIM_SOURCE,
     MAHSANEI_HASHUK_SOURCE,
+    CARREFOUR_SOURCE,
+    SUPER_BAREKET_SOURCE,
 )
 
 

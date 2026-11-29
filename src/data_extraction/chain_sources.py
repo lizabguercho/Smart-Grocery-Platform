@@ -1,9 +1,11 @@
-"""Where each chain publishes, for the two shared download platforms.
+"""Where each chain publishes, for the download platforms shared by several chains.
 
-Cerberus (the published-prices portal) and laibcatalog serve several chains
-each; only the chain's identity changes: its chain id, the public portal
-username (Cerberus) and the raw-data folders. A `ChainSource` holds those,
-so one downloader per platform serves every chain on it.
+Cerberus (the published-prices portal), laibcatalog and Bina Projects serve
+several chains each, and Carrefour's price site uses a page layout other
+chains use too. Only the chain's identity changes: its chain id, the public
+portal username (Cerberus), the site address (Carrefour, Bina) and the
+raw-data folders. A `ChainSource` holds those, so one downloader per platform
+serves every chain on it.
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from src.data_extraction.data_extraction_config import (
+    CARREFOUR_CHAIN_ID,
+    CARREFOUR_PRICES_URL,
     KESHET_TEAMIM_CHAIN_ID,
     KESHET_TEAMIM_PORTAL_USERNAME,
     MAHSANEI_HASHUK_CHAIN_ID,
@@ -23,6 +27,8 @@ from src.data_extraction.data_extraction_config import (
     RAMI_LEVY_PORTAL_USERNAME,
     RAMI_LEVY_UNSUPPORTED_STORE_ID,
     STORES_RAW_BASE_DIR,
+    SUPER_BAREKET_BINA_URL,
+    SUPER_BAREKET_CHAIN_ID,
     TIV_TAAM_CHAIN_ID,
     TIV_TAAM_PORTAL_USERNAME,
     VICTORY_CHAIN_ID,
@@ -40,7 +46,8 @@ class ChainSource:
         chain: The chain.
         chain_id: Its GS1 chain id, the prefix of every file it publishes
             (and laibcatalog's `edi` parameter).
-        portal_username: Public Cerberus portal account; empty for laibcatalog.
+        portal_username: Public Cerberus portal account; empty elsewhere.
+        site_url: The chain's own price site (Carrefour) or Bina sub-domain.
         price_full_dir / stores_dir / promo_full_dir: Raw-data folders.
         skipped_promo_store_ids: Stores whose PromoFull files are skipped
             (Rami Levy's store 039 publishes an incompatible format).
@@ -52,6 +59,7 @@ class ChainSource:
     stores_dir: Path
     promo_full_dir: Path
     portal_username: str = ""
+    site_url: str = ""
     skipped_promo_store_ids: frozenset[str] = field(default_factory=frozenset)
 
     def skips_promo_store(self, store_id: str) -> bool:
@@ -64,6 +72,7 @@ def chain_source(
     chain_id: str,
     *,
     portal_username: str = "",
+    site_url: str = "",
     skipped_promo_store_ids: frozenset[str] = frozenset(),
 ) -> ChainSource:
     """Build a source whose raw-data folders are named after the chain."""
@@ -75,6 +84,7 @@ def chain_source(
         stores_dir=STORES_RAW_BASE_DIR / chain.value,
         promo_full_dir=PROMO_FULL_RAW_BASE_DIR / chain.value,
         portal_username=portal_username,
+        site_url=site_url,
         skipped_promo_store_ids=skipped_promo_store_ids,
     )
 
@@ -104,3 +114,13 @@ KESHET_TEAMIM_SOURCE = chain_source(
 # laibcatalog (Matrix).
 VICTORY_SOURCE = chain_source(Chain.VICTORY, VICTORY_CHAIN_ID)
 MAHSANEI_HASHUK_SOURCE = chain_source(Chain.MAHSANEI_HASHUK, MAHSANEI_HASHUK_CHAIN_ID)
+
+# Carrefour's own price site.
+CARREFOUR_SOURCE = chain_source(
+    Chain.CARREFOUR, CARREFOUR_CHAIN_ID, site_url=CARREFOUR_PRICES_URL
+)
+
+# Bina Projects.
+SUPER_BAREKET_SOURCE = chain_source(
+    Chain.SUPER_BAREKET, SUPER_BAREKET_CHAIN_ID, site_url=SUPER_BAREKET_BINA_URL
+)

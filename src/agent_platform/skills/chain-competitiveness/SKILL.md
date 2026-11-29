@@ -14,7 +14,7 @@ cheapest", "is Rami Levy really cheaper", "which chain wins on dairy".
 
 **1. Get the overall picture.** Call `cheapest_chain_summary`. By default it
 covers every comparable product, meaning products stocked by at least two of
-the eight chains. Chains stock very different numbers of these products, so
+the ten chains. Chains stock very different numbers of these products, so
 rank them by `win_rate_percent` (cheapest or tied, out of the products that
 chain prices, `products_priced`), not by raw counts.
 
