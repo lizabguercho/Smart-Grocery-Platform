@@ -312,3 +312,9 @@ uv run pytest test/unit
 Tests use `TestModel` instead of a provider and a fake database instead of a
 connection, so they need no API key, no network and no live database. The
 rate limiter is driven by a fake clock, so nothing sleeps.
+
+Answer quality is measured separately, against a live model and database, with
+the synthetic question set in
+[`data/evaluation/chat_questions/`](../data/evaluation/chat_questions/README.md):
+120 conversations, mostly English and Hebrew, with the skills, tools and checks each one
+expects, tagged by the change they exercise.
