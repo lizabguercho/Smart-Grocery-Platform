@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
@@ -271,6 +272,97 @@ def evaluate_winner_on_test(
     )
     confusion = confusion.reindex(index=labels, columns=labels, fill_value=0)
     return accuracy, macro_f1, report, confusion, y_pred
+
+
+AUDIT_COLUMNS = [
+    "item_code",
+    "item_name",
+    "manufacture_name",
+    "predicted_category",
+    "second_best_category",
+    "confidence",
+    "review_status",
+    "correct_category",
+]
+
+
+def svm_decision_details(model, feature_matrix) -> pd.DataFrame:
+    """Turn Linear SVM scores into a predicted category, a runner-up, and a confidence.
+
+    decision_function() returns one score per category. The biggest score
+    wins, and the next biggest score is second_best_category.
+
+    confidence is that winning score. It is an SVM score, not a probability:
+    it is not a percentage, and it does not have to be between 0 and 1.
+    A larger score only means the product sits farther on the winning
+    side of that category's boundary.
+    """
+
+    class_names = list(model.classes_)
+    # One row per product, one column per category (this model has 12 categories).
+    scores = np.asarray(model.decision_function(feature_matrix))
+    if scores.ndim != 2:
+        raise ValueError("Expected one SVM score per category.")
+    best_index = scores.argmax(axis=1)
+    # Blank out the winner so the next highest score is the runner-up.
+    scores_without_winner = scores.copy()
+    row_numbers = np.arange(len(scores))
+    scores_without_winner[row_numbers, best_index] = -np.inf
+    second_index = scores_without_winner.argmax(axis=1)
+    return pd.DataFrame(
+        {
+            "predicted_category": [class_names[index] for index in best_index],
+            "second_best_category": [class_names[index] for index in second_index],
+            "confidence": scores[row_numbers, best_index],
+        }
+    )
+
+
+def inspect_category(df: pd.DataFrame, category: str) -> pd.DataFrame:
+    """Show products the model placed in one category.
+
+    The text only has to appear in the category name, so
+    inspect_category(df, "Dairy") matches "Dairy & Eggs".
+    """
+
+    mask = (
+        df["predicted_category"]
+        .astype(str)
+        .str.contains(category, case=False, na=False, regex=False)
+    )
+    return df.loc[mask].reset_index(drop=True)
+
+
+def search_products(df: pd.DataFrame, text: str) -> pd.DataFrame:
+    """Find products whose name contains this text, e.g. search_products(df, "XL")."""
+
+    mask = df["item_name"].astype(str).str.contains(text, case=False, na=False, regex=False)
+    return df.loc[mask].reset_index(drop=True)
+
+
+def lowest_confidence_per_category(df: pd.DataFrame, n: int = 50) -> pd.DataFrame:
+    """Keep the n lowest-scoring products inside each predicted category.
+
+    A lower confidence means a weaker SVM score for the winning category,
+    so these rows are the ones most worth reviewing by hand.
+    """
+
+    return (
+        df.sort_values(["predicted_category", "confidence"], ascending=[True, True])
+        .groupby("predicted_category", group_keys=False)
+        .head(n)
+        .reset_index(drop=True)
+    )
+
+
+def build_classification_audit(scored: pd.DataFrame, n: int = 50) -> pd.DataFrame:
+    """Lowest-confidence products, with blank columns for a manual review."""
+
+    audit = lowest_confidence_per_category(scored, n).copy()
+    # A person fills these in while checking the CSV. They start empty.
+    audit["review_status"] = ""
+    audit["correct_category"] = ""
+    return audit[AUDIT_COLUMNS]
 
 
 def misclassified_test_rows(

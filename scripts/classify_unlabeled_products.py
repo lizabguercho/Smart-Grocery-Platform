@@ -4,16 +4,26 @@ Fits the baseline model on all 5,718 SuperCompare-labeled comparable products
 (with approved label corrections) and generates predictions for the remaining
 9,098 comparable products.
 
+Also writes a review file of the least-sure predictions. The model itself
+is unchanged: same features, same Linear SVM, same training rows.
+
 Does not write to PostgreSQL.
 
 Run:
   PYTHONPATH=. .venv/bin/python -u scripts/classify_unlabeled_products.py
+
+Then open data/processed/classification_audit.csv, or, in the same process,
+check a known mismatch with the helpers:
+
+  xl = search_products(scored, "XL")
+  xl_as_dairy = inspect_category(xl, "Dairy")
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from scripts.run_category_classifier_experiments import (
@@ -24,9 +34,13 @@ from scripts.run_category_classifier_experiments import (
 from src.database_loader.connection import get_connection
 from src.product_classification.category_classifier import (
     MODEL_LINEAR_SVM,
+    build_classification_audit,
     build_feature_text,
     fit_tfidf_and_model,
+    inspect_category,
     labeled_frame_from_rows,
+    search_products,
+    svm_decision_details,
 )
 from src.product_classification.comparable_labels import (
     join_to_comparable,
@@ -36,7 +50,17 @@ from src.product_classification.supercompare.config import DEFAULT_PRODUCTS_PATH
 
 OUTPUT_DIR = Path("data/processed")
 OUTPUT_PATH = OUTPUT_DIR / "unlabeled_product_predictions.csv"
+AUDIT_PATH = OUTPUT_DIR / "classification_audit.csv"
 CLASSIFICATION_METHOD = "tfidf_linear_svm"
+# How many of the least-sure products to keep from each predicted category.
+LOW_CONFIDENCE_PER_CATEGORY = 50
+PREDICTION_COLUMNS = [
+    "item_code",
+    "item_name",
+    "manufacture_name",
+    "predicted_category",
+    "classification_method",
+]
 
 
 def fetch_comparable_products_from_db() -> list[tuple[str, str, str | None]]:
@@ -155,18 +179,18 @@ def classify_unlabeled_products(
         for row in unlabeled_frame.itertuples(index=False)
     ]
     x_unlabeled = vectorizer.transform(unlabeled_texts)
+    # predict() is still the category we save. The scores below only explain it.
     predictions = model.predict(x_unlabeled)
+    details = svm_decision_details(model, x_unlabeled)
+    if not np.array_equal(details["predicted_category"].to_numpy(), predictions):
+        raise RuntimeError("SVM decision scores disagree with predict().")
 
-    result_df = pd.DataFrame(
-        {
-            "item_code": unlabeled_frame["item_code"],
-            "item_name": unlabeled_frame["item_name"],
-            "manufacture_name": unlabeled_frame["manufacture_name"],
-            "predicted_category": predictions,
-            "classification_method": CLASSIFICATION_METHOD,
-        }
-    )
-    return result_df
+    result_df = unlabeled_frame[["item_code", "item_name", "manufacture_name"]].copy()
+    result_df["predicted_category"] = predictions
+    result_df["second_best_category"] = details["second_best_category"].to_numpy()
+    result_df["confidence"] = details["confidence"].to_numpy()
+    result_df["classification_method"] = CLASSIFICATION_METHOD
+    return result_df.reset_index(drop=True)
 
 
 def validate_and_print_summary(df: pd.DataFrame, allowed_categories: set[str]) -> None:
@@ -202,6 +226,29 @@ def validate_and_print_summary(df: pd.DataFrame, allowed_categories: set[str]) -
     print(f"{'Total':<28} {total:>7} {'100.00%':>8}", flush=True)
 
 
+def print_xl_dairy_mismatches(scored: pd.DataFrame) -> None:
+    """Print products named XL that the model put in Dairy.
+
+    Real category name is "Dairy & Eggs". inspect_category(..., "Dairy")
+    matches that name. confidence here is still the SVM score, not a probability.
+    """
+
+    xl_as_dairy = inspect_category(search_products(scored, "XL"), "Dairy")
+    columns = [
+        "item_code",
+        "item_name",
+        "manufacture_name",
+        "predicted_category",
+        "second_best_category",
+        "confidence",
+    ]
+    print(f"\n--- XL products predicted as Dairy: {len(xl_as_dairy)} ---", flush=True)
+    if xl_as_dairy.empty:
+        print("None found.", flush=True)
+        return
+    print(xl_as_dairy[columns].to_string(index=False), flush=True)
+
+
 def main() -> None:
     labeled_frame, unlabeled_frame = prepare_labeled_and_unlabeled_data()
     predictions_df = classify_unlabeled_products(labeled_frame, unlabeled_frame)
@@ -212,8 +259,18 @@ def main() -> None:
     )
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    predictions_df.to_csv(OUTPUT_PATH, index=False, encoding="utf-8")
+    # Keep the original prediction file unchanged. Scores live on the audit.
+    predictions_df[PREDICTION_COLUMNS].to_csv(OUTPUT_PATH, index=False, encoding="utf-8")
     print(f"\nSaved all predictions to: {OUTPUT_PATH}", flush=True)
+
+    audit = build_classification_audit(predictions_df, n=LOW_CONFIDENCE_PER_CATEGORY)
+    audit.to_csv(AUDIT_PATH, index=False, encoding="utf-8")
+    print(
+        f"Saved {len(audit)} lowest-confidence products "
+        f"({LOW_CONFIDENCE_PER_CATEGORY} per category) to: {AUDIT_PATH}",
+        flush=True,
+    )
+    print_xl_dairy_mismatches(predictions_df)
 
 
 if __name__ == "__main__":
