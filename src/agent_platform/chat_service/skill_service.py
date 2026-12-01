@@ -23,6 +23,8 @@ from pydantic_ai import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
     PartDeltaEvent,
+    PartStartEvent,
+    TextPart,
     TextPartDelta,
 )
 from pydantic_ai.capabilities import ProcessHistory
@@ -234,6 +236,11 @@ class SkillService(ChatService):
         """
 
         match event:
+            # The first chunk of a text part arrives on PartStartEvent; later
+            # chunks are PartDeltaEvent. Ignoring the start drops the opening
+            # word of every streamed answer.
+            case PartStartEvent(part=TextPart(content=content)) if content:
+                return state.append_text(content)
             case PartDeltaEvent(delta=TextPartDelta(content_delta=delta)) if delta:
                 return state.append_text(delta)
             case FunctionToolCallEvent(part=part):
