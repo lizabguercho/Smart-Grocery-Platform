@@ -121,7 +121,12 @@ def test_skills_route_lists_the_playbooks(client) -> None:
     body = client.get("/skills").json()
 
     names = {skill["name"] for skill in body}
-    assert names == {"grocery-database", "price-comparison", "chain-competitiveness"}
+    assert names == {
+        "basket-comparison",
+        "grocery-database",
+        "price-comparison",
+        "chain-competitiveness",
+    }
     reference = next(s for s in body if s["name"] == "grocery-database")
     assert reference["resources"] == ["REFERENCE.md"]
 

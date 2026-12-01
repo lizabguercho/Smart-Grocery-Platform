@@ -10,7 +10,11 @@ from pydantic_ai import ModelRetry
 from src.agent_platform.grocery.deps import AgentDeps
 from src.agent_platform.grocery.grocery_toolset import (
     MAX_SEARCH_LIMIT,
+    BasketItemInput,
     build_grocery_toolset,
+    build_search_patterns,
+    iter_search_patterns,
+    localize_search_terms,
 )
 from src.agent_platform.grocery.records import NO_CLASSIFICATION_DATA_NOTE
 from test.unit.conftest import FakeGroceryDatabase, StubRunContext
@@ -18,6 +22,7 @@ from test.unit.conftest import FakeGroceryDatabase, StubRunContext
 # Each fragment appears in exactly one statement in queries.py.
 FIND_PRODUCTS = "grocery.products AS p"
 COMPARE_PRICES = "cp.median_price\nFROM grocery.price_comparison"
+COMPARE_BASKET = "WHERE pc.item_code = ANY(%s)"
 CHEAPEST_SUMMARY = "considered"
 CATEGORY_SUMMARY = "product_classification AS pcl"
 OVERVIEW = "products_in_many_chains"
@@ -33,6 +38,16 @@ def compare_rows(*prices: tuple[int, Decimal | None]) -> list[tuple]:
     """COMPARE_PRODUCT_PRICES_SQL rows: one per chain that prices the product."""
 
     return [(7290001, "חלב 3%", "תנובה", chain_id, price) for chain_id, price in prices]
+
+
+def basket_rows(
+    item_code: int, name: str, prices: dict[int, Decimal | None]
+) -> list[tuple]:
+    """COMPARE_BASKET_PRICES_SQL rows: one per chain that prices the barcode."""
+
+    return [
+        (item_code, name, None, chain_id, price) for chain_id, price in prices.items()
+    ]
 CATEGORIES = "SELECT DISTINCT category"
 
 
@@ -48,6 +63,47 @@ def call(toolset, name: str, database: FakeGroceryDatabase, **kwargs):
     return function(StubRunContext(deps=AgentDeps(database=database)), **kwargs)
 
 
+def test_build_search_patterns_broadens_pack_size_phrasing() -> None:
+    patterns = build_search_patterns("ביצים 12 יחידות")
+
+    assert patterns[0] == "%ביצים 12 יחידות%"
+    assert "%ביצים%12%יחידות%" in patterns
+    assert "%ביצים%12%" in patterns
+
+
+def test_localize_search_terms_translates_common_english_grocery_words() -> None:
+    variants = localize_search_terms("milk 3% 1L")
+
+    assert "milk 3% 1L" in variants
+    assert any("חלב" in variant and "ל" in variant for variant in variants)
+
+
+def test_iter_search_patterns_includes_hebrew_alias_for_thai_rice() -> None:
+    patterns = iter_search_patterns("Thai rice 1kg")
+
+    assert any("אורז" in pattern and "תאילנדי" in pattern for pattern in patterns)
+
+
+@pytest.mark.anyio
+async def test_find_products_localizes_english_milk_query(toolset) -> None:
+    class SelectiveDatabase(FakeGroceryDatabase):
+        async def fetch_all(self, sql: str, params: tuple = ()) -> list[tuple]:
+            self.executed.append((sql, tuple(params)))
+            pattern = params[0] if params else ""
+            if "חלב" in pattern:
+                return [(7290004131074, "חלב בקרטון 3% שומן 1 ל", "תנובה", True)]
+            return []
+
+    database = SelectiveDatabase()
+    result = await call(
+        toolset, "find_products", database, name_query="milk 3% 1L"
+    )
+
+    assert result.match_count == 1
+    assert result.matches[0].item_code == 7290004131074
+    assert any("חלב" in params[0] for _, params in database.executed)
+
+
 @pytest.mark.anyio
 async def test_find_products_searches_with_a_wildcard_pattern(toolset) -> None:
     database = FakeGroceryDatabase(
@@ -60,6 +116,30 @@ async def test_find_products_searches_with_a_wildcard_pattern(toolset) -> None:
     assert result.matches[0].item_code == 7290001
     assert result.matches[0].is_comparable is True
     assert database.params_for(FIND_PRODUCTS)[0] == "%חלב%"
+
+
+@pytest.mark.anyio
+async def test_find_products_retries_with_broader_pattern_when_phrase_misses(
+    toolset,
+) -> None:
+    """Exact 'ביצים 12 יחידות' misses; '%ביצים%12%' should still hit."""
+
+    class SelectiveDatabase(FakeGroceryDatabase):
+        async def fetch_all(self, sql: str, params: tuple = ()) -> list[tuple]:
+            self.executed.append((sql, tuple(params)))
+            pattern = params[0] if params else ""
+            if pattern == "%ביצים%12%":
+                return [(7290001201848, "ביצים אורגני 12 M", "כללי", True)]
+            return []
+
+    database = SelectiveDatabase()
+    result = await call(
+        toolset, "find_products", database, name_query="ביצים 12 יחידות"
+    )
+
+    assert result.match_count == 1
+    assert result.matches[0].item_name == "ביצים אורגני 12 M"
+    assert any(params[0] == "%ביצים%12%" for _, params in database.executed)
 
 
 @pytest.mark.anyio
@@ -368,7 +448,250 @@ def test_toolset_exposes_only_the_expected_tools(toolset) -> None:
     assert sorted(toolset.tools) == [
         "category_price_summary",
         "cheapest_chain_summary",
+        "compare_basket_prices",
         "compare_product_prices",
         "database_overview",
         "find_products",
+        "get_typical_weekly_basket",
     ]
+
+
+@pytest.mark.anyio
+async def test_get_typical_weekly_basket_returns_curated_shared_barcode_lines(
+    toolset,
+) -> None:
+    database = FakeGroceryDatabase()
+
+    result = await call(toolset, "get_typical_weekly_basket", database)
+
+    assert result.name == "israeli_typical_weekly_basket"
+    assert result.chat_total_lines == 10
+    assert result.lines[0].item_code == 7290004131074
+    assert result.lines[0].quantity == 2
+    assert "Israeli" in result.description or "israeli" in result.name
+    assert any(not line.include_in_chat_total for line in result.lines)
+    assert "docs/weekly_basket_results.md" in result.source
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_totals_single_chain_and_mixed_store(
+    toolset,
+) -> None:
+    database = FakeGroceryDatabase(
+        rows={
+            COMPARE_BASKET: basket_rows(
+                101,
+                "חלב",
+                {
+                    SHUFERSAL: Decimal("7.50"),
+                    RAMI_LEVY: Decimal("6.90"),
+                    VICTORY: Decimal("7.90"),
+                },
+            )
+            + basket_rows(
+                202,
+                "לחם",
+                {
+                    SHUFERSAL: Decimal("8.00"),
+                    RAMI_LEVY: Decimal("7.50"),
+                    VICTORY: Decimal("8.00"),
+                },
+            )
+        }
+    )
+
+    result = await call(
+        toolset,
+        "compare_basket_prices",
+        database,
+        items=[
+            BasketItemInput(item_code=101, quantity=2),
+            BasketItemInput(item_code=202, quantity=1),
+        ],
+    )
+
+    assert result.requested_lines == 2
+    assert result.compared_lines == 2
+    assert result.missing_item_codes == []
+    by_chain = {total.chain: total for total in result.single_chain_totals}
+    assert by_chain["Rami Levy"].total == pytest.approx(21.30)
+    assert by_chain["Shufersal"].total == pytest.approx(23.00)
+    assert by_chain["Victory"].total == pytest.approx(23.80)
+    assert by_chain["Rami Levy"].is_complete is True
+    assert by_chain["Rami Levy"].extra_cost_vs_cheapest == pytest.approx(0.0)
+    assert by_chain["Victory"].extra_cost_vs_cheapest == pytest.approx(2.50)
+    assert result.cheapest_single_chains == ["Rami Levy"]
+    assert result.cheapest_single_total == pytest.approx(21.30)
+    assert result.single_chain_absolute_saving == pytest.approx(2.50)
+    assert result.single_chain_percent_saving == pytest.approx(10.5, abs=0.1)
+    assert result.mixed_store_total == pytest.approx(21.30)
+    assert result.mixed_vs_cheapest_single_absolute_saving == pytest.approx(0.0)
+    assert result.lines[0].item_name_en is None
+    assert result.chains_compared == ["Rami Levy", "Shufersal", "Victory"]
+    assert database.params_for(COMPARE_BASKET)[0] == [101, 202]
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_attaches_english_names_for_typical_skus(
+    toolset,
+) -> None:
+    database = FakeGroceryDatabase(
+        rows={
+            COMPARE_BASKET: basket_rows(
+                7290004131074,
+                "חלב בקרטון 3% שומן 1 ל",
+                {
+                    SHUFERSAL: Decimal("7.35"),
+                    RAMI_LEVY: Decimal("7.20"),
+                    VICTORY: Decimal("7.35"),
+                },
+            )
+        }
+    )
+
+    result = await call(
+        toolset,
+        "compare_basket_prices",
+        database,
+        items=[BasketItemInput(item_code=7290004131074, quantity=2)],
+    )
+
+    assert result.lines[0].item_name_en == "Milk 3% 1 L carton"
+    assert result.lines[0].item_name == "חלב בקרטון 3% שומן 1 ל"
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_excludes_missing_codes_and_null_prices(
+    toolset,
+) -> None:
+    database = FakeGroceryDatabase(
+        rows={
+            COMPARE_BASKET: basket_rows(
+                101,
+                "חלב",
+                {SHUFERSAL: Decimal("5.00"), VICTORY: Decimal("6.00")},
+            )
+            + basket_rows(
+                202, "לחם", {SHUFERSAL: Decimal("8.00"), RAMI_LEVY: None}
+            )
+        }
+    )
+
+    result = await call(
+        toolset,
+        "compare_basket_prices",
+        database,
+        items=[
+            BasketItemInput(item_code=101, quantity=1),
+            BasketItemInput(item_code=202, quantity=1),
+            BasketItemInput(item_code=999, quantity=1),
+        ],
+    )
+
+    assert result.missing_item_codes == [999]
+    assert result.compared_lines == 2
+    by_chain = {total.chain: total for total in result.single_chain_totals}
+    # Rami Levy's only row has a NULL price, so it prices no line at all.
+    assert "Rami Levy" not in by_chain
+    assert by_chain["Victory"].total == pytest.approx(6.00)
+    assert by_chain["Victory"].missing_item_codes == [202]
+    assert by_chain["Victory"].is_complete is False
+    assert by_chain["Shufersal"].is_complete is True
+    assert by_chain["Shufersal"].total == pytest.approx(13.00)
+    assert result.mixed_store_total == pytest.approx(13.00)
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_merges_duplicate_item_codes(toolset) -> None:
+    database = FakeGroceryDatabase(
+        rows={
+            COMPARE_BASKET: basket_rows(
+                101,
+                "חלב",
+                {
+                    SHUFERSAL: Decimal("5.00"),
+                    RAMI_LEVY: Decimal("4.00"),
+                    VICTORY: Decimal("6.00"),
+                },
+            )
+        }
+    )
+
+    result = await call(
+        toolset,
+        "compare_basket_prices",
+        database,
+        items=[
+            BasketItemInput(item_code=101, quantity=1),
+            BasketItemInput(item_code=101, quantity=2),
+        ],
+    )
+
+    assert result.requested_lines == 1
+    assert result.lines[0].quantity == 3
+    assert result.cheapest_single_total == pytest.approx(12.00)
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_covers_every_chain_and_orders_by_total(
+    toolset,
+) -> None:
+    database = FakeGroceryDatabase(
+        rows={
+            COMPARE_BASKET: basket_rows(
+                101,
+                "חלב",
+                {
+                    SHUFERSAL: Decimal("7.00"),
+                    YOCHANANOF: Decimal("6.00"),
+                    OSHER_AD: Decimal("6.50"),
+                },
+            )
+            + basket_rows(
+                202,
+                "לחם",
+                {
+                    SHUFERSAL: Decimal("8.00"),
+                    YOCHANANOF: Decimal("7.50"),
+                },
+            )
+        }
+    )
+
+    result = await call(
+        toolset,
+        "compare_basket_prices",
+        database,
+        items=[
+            BasketItemInput(item_code=101, quantity=1),
+            BasketItemInput(item_code=202, quantity=1),
+        ],
+    )
+
+    # Complete chains cheapest first, then partial ones; chains pricing no
+    # line (Rami Levy, Victory, ...) are left out.
+    assert result.chains_compared == ["Yochananof", "Shufersal", "Osher Ad"]
+    assert [total.chain for total in result.single_chain_totals] == [
+        "Yochananof",
+        "Shufersal",
+        "Osher Ad",
+    ]
+    assert [price.chain for price in result.lines[0].line_totals] == [
+        "Yochananof",
+        "Shufersal",
+        "Osher Ad",
+    ]
+    assert result.cheapest_single_chains == ["Yochananof"]
+    assert result.cheapest_single_total == pytest.approx(13.50)
+    assert result.single_chain_absolute_saving == pytest.approx(1.50)
+    by_chain = {total.chain: total for total in result.single_chain_totals}
+    assert by_chain["Osher Ad"].is_complete is False
+    assert by_chain["Osher Ad"].missing_item_codes == [202]
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_asks_again_on_empty_items(toolset) -> None:
+    database = FakeGroceryDatabase()
+
+    with pytest.raises(ModelRetry, match="items was empty"):
+        await call(toolset, "compare_basket_prices", database, items=[])

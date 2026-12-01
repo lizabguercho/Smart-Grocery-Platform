@@ -261,6 +261,7 @@ async def test_a_bad_tool_argument_is_retried_rather_than_crashing(
 
 def test_the_service_exposes_its_skills(database) -> None:
     assert set(make_service(database).skills_toolset.skills) == {
+        "basket-comparison",
         "grocery-database",
         "price-comparison",
         "chain-competitiveness",

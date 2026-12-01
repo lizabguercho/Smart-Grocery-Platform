@@ -53,8 +53,8 @@ conclusion.
 
 Being cheapest most often is not the same as being cheapest by the largest
 margin, and neither is the same as being cheapest for a given shopping basket.
-If the user's real question is about a basket, say that this tool answers the
-per-product question instead.
+If the user's real question is about a basket, load the `basket-comparison`
+skill instead.
 
 State the caveats that apply: prices are per-chain medians, comparison is by
 exact barcode, and the comparable set is a subset of each chain's catalogue.

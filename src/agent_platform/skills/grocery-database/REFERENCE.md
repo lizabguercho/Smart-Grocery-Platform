@@ -56,7 +56,9 @@ Only rows with `include_in_analysis` set are used.
 
 Median price per `item_code` and `chain_id`, the granular table behind
 `price_comparison`. A chain with no row does not price the product.
-`grocery.chains` maps each `chain_id` to its display name.
+`grocery.chains` maps each `chain_id` to its display name. Prefer
+`compare_product_prices` or `compare_basket_prices` over reading this
+table yourself.
 
 ## grocery.stores
 

@@ -14,16 +14,21 @@ Mahsanei HaShuk, Carrefour, Super Bareket and Hatzi Hinam.
 
 ## What you can query
 
-You have five read-only tools. There is no free-form SQL, so if a question
+You have seven read-only tools. There is no free-form SQL, so if a question
 cannot be answered by combining these tools, say so.
 
 | Tool | Answers |
 |---|---|
 | `find_products` | "What is the item_code for this product name?" |
 | `compare_product_prices` | "How much is this product in each chain?" |
+| `get_typical_weekly_basket` | "What is in the curated Israeli weekly basket?" |
+| `compare_basket_prices` | "What does this multi-product basket cost at each chain?" |
 | `cheapest_chain_summary` | "Which chain is cheapest most often?" |
 | `category_price_summary` | "Which chain is cheapest for dairy / snacks?" |
 | `database_overview` | "How much data is there? What categories exist?" |
+
+Every price tool covers all eleven chains. For basket questions, load the
+`basket-comparison` skill.
 
 Read `REFERENCE.md` for the table and column definitions behind these tools.
 
@@ -37,9 +42,11 @@ exact-product comparison, not a similar-product comparison.
 median across that chain's stores. Never present one as the price at a
 specific branch.
 
-**Product names are in Hebrew.** Search with the Hebrew term when the user
-writes in Hebrew. If the user writes in English, translate the product name
-before calling `find_products`.
+**Product names are in Hebrew.** Prefer Hebrew in `find_products`. If the user
+writes in English, translate first (milk→חלב, Thai rice→אורז תאילנדי). The
+tool also expands common English grocery words, but Hebrew queries are more
+precise. If a search returns zero rows, retry once in Hebrew before telling
+the user the product is missing.
 
 **Categories are incomplete.** `grocery.product_classification` is being
 populated and may be empty. `category_price_summary` returns a `note` field
