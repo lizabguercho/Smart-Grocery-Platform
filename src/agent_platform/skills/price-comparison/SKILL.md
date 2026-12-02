@@ -53,8 +53,20 @@ flag. Only comparable products have cross-chain prices.
 name the cheapest chain, and state the saving in both shekels and percent.
 `prices` lists all eleven chains; a None price means the chain's file has no
 price for it, not a price of zero. Mention the chains without a price briefly
-instead of listing each one. When reporting several products, use a clear
-list or table so brands and pack sizes stay distinct.
+instead of listing each one.
+
+For **two or more products** (several brands of one product type, or a few
+products priced one by one), always answer with **one table**, not a list or a
+section per product:
+
+| Product | Cheapest chain | Price (₪) | Most expensive chain | Price (₪) | Saving (₪) | Saving (%) |
+|---|---|---:|---|---:|---:|---:|
+
+One row per product, with brand and pack size in the product name (English
+first, Hebrew in parentheses). Tied cheapest chains go in the same cell. After
+the table, add one or two sentences: which product is cheapest overall, and how
+many chains have no price. For a Hebrew question, write the headers in Hebrew
+(מוצר, הרשת הזולה, מחיר (₪), הרשת היקרה, מחיר (₪), חיסכון (₪), חיסכון (%)).
 
 ## Handling ties
 

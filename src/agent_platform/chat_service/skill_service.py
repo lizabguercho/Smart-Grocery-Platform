@@ -53,6 +53,7 @@ from src.agent_platform.chat_service.models import (
     UsageBudget,
 )
 from src.agent_platform.chat_service.service import ChatService
+from src.agent_platform.chat_service.skill_first import SkillFirstToolset
 from src.agent_platform.chat_service.streaming import (
     ErrorEvent,
     StreamEvent,
@@ -123,7 +124,8 @@ class SkillService(ChatService):
         self._usage_budget = usage_budget
         self._history_budget = history_budget
         self._skills_toolset = self._build_skills_toolset(skills_directory)
-        self._grocery_toolset = build_grocery_toolset()
+        # Data tools refuse to run until the model has loaded a matching skill.
+        self._grocery_toolset = SkillFirstToolset(build_grocery_toolset())
 
     @property
     def skills_toolset(self) -> SkillsToolset:

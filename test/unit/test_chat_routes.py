@@ -1,6 +1,6 @@
 """Tests for the HTTP routes.
 
-The app is built with a fake database and `TestModel`, so the routes are
+The app is built with a fake database and a fake model, so the routes are
 exercised without a live database or a provider API key.
 """
 
@@ -11,7 +11,6 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai.models.test import TestModel
 
 from src.agent_platform.api.app import create_app
 from src.agent_platform.chat_service.models import (
@@ -26,7 +25,7 @@ from src.agent_platform.config import (
     default_skills_directory,
 )
 from src.agent_platform.errors import ErrorCode
-from test.unit.conftest import FakeGroceryDatabase
+from test.unit.conftest import FakeGroceryDatabase, skill_then_tool_model
 
 CHEAPEST_SUMMARY = "considered"
 ANSWER = "Rami Levy wins most often."
@@ -61,8 +60,8 @@ def client():
     database = FakeGroceryDatabase(rows={CHEAPEST_SUMMARY: [SUMMARY_ROW]})
     app = create_app(
         config=make_config(),
-        model=TestModel(
-            call_tools=["cheapest_chain_summary"], custom_output_text=ANSWER
+        model=skill_then_tool_model(
+            "chain-competitiveness", "cheapest_chain_summary", ANSWER
         ),
     )
     with (
@@ -208,8 +207,8 @@ def test_rate_limiting_returns_429_with_a_retry_after_header() -> None:
     database = FakeGroceryDatabase(rows={CHEAPEST_SUMMARY: [SUMMARY_ROW]})
     app = create_app(
         config=make_config(burst=1),
-        model=TestModel(
-            call_tools=["cheapest_chain_summary"], custom_output_text=ANSWER
+        model=skill_then_tool_model(
+            "chain-competitiveness", "cheapest_chain_summary", ANSWER
         ),
     )
     with (

@@ -1,6 +1,6 @@
 ---
 name: chain-competitiveness
-description: Answer "which supermarket is cheapest overall" or "which chain is cheapest for a category", handling ties and availability bias correctly. Load this for chain-wide or category-wide questions rather than single-product ones.
+description: Answer "which supermarket is cheapest overall" or "which chain is cheapest for a category", handling ties and availability bias correctly. Load this for chain-wide or category-wide questions rather than single-product ones. For the cost of a shop (a weekly shop, a family shop, a list of products), load basket-comparison instead.
 license: MIT
 compatibility: Requires the cheapest_chain_summary, category_price_summary and database_overview tools.
 ---
@@ -9,6 +9,11 @@ compatibility: Requires the cheapest_chain_summary, category_price_summary and d
 
 Use this for questions about chains as a whole: "which supermarket is
 cheapest", "is Rami Levy really cheaper", "which chain wins on dairy".
+
+**A shop is a basket question.** "Where is it cheapest to do a weekly shop",
+"the regular family shop", or a list of products asks what a basket costs,
+not which chain wins most products. Load `basket-comparison` and price the
+typical weekly basket (or the user's list) with `compare_basket_prices`.
 
 **A category question goes straight to step 3.** When the user names a kind
 of product (dairy, snacks and sweets, cleaning products, drinks), call

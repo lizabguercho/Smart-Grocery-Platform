@@ -244,3 +244,49 @@ def patch_validation_connection(
         return_value=connection,
     ):
         yield connection, cursor
+
+
+def skill_then_tool_model(
+    skill: str,
+    tool: str,
+    answer: str,
+    tool_args: dict[str, Any] | None = None,
+    keep_calling: bool = False,
+) -> Any:
+    """A fake model that behaves well: load `skill`, call `tool`, then answer.
+
+    `TestModel` calls tools without loading a skill first, which the chat
+    service now refuses (`SkillFirstToolset`). With `keep_calling`, it calls
+    the tool again on every step, to exhaust the tool's retry budget.
+    """
+
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+
+    def next_step(messages: list) -> TextPart | ToolCallPart:
+        called = {
+            part.tool_name
+            for message in messages
+            if isinstance(message, ModelResponse)
+            for part in message.parts
+            if isinstance(part, ToolCallPart)
+        }
+        if "load_skill" not in called:
+            return ToolCallPart("load_skill", {"skill_name": skill})
+        if keep_calling or tool not in called:
+            return ToolCallPart(tool, tool_args or {})
+        return TextPart(answer)
+
+    def respond(messages: list, info: Any) -> ModelResponse:
+        return ModelResponse(parts=[next_step(messages)])
+
+    async def stream(messages: list, info: Any):
+        step = next_step(messages)
+        if isinstance(step, TextPart):
+            words = step.content.split(" ")
+            for index, word in enumerate(words):
+                yield word if index == 0 else " " + word
+        else:
+            yield {0: DeltaToolCall(name=step.tool_name, json_args=step.args_as_json_str())}
+
+    return FunctionModel(respond, stream_function=stream)

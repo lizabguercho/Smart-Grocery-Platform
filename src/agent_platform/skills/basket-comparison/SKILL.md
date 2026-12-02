@@ -50,8 +50,15 @@ list, or wants prices for the typical weekly basket without listing items:
 1. Call `get_typical_weekly_basket` (do not invent the SKU list).
 2. Present it as an **illustrative Israeli household basket** — not a
    national consumption survey.
-3. Show the lines: `name_en`, `name_he`, `quantity_label`, and whether each
-   line is included in the chat money total (`include_in_chat_total`).
+3. Show the lines in **one Markdown table**, not a list: `name_en`,
+   `name_he`, `quantity_label`, and whether each line is included in the
+   chat money total (`include_in_chat_total`). For a Hebrew question, use
+   Hebrew headers (`| שם באנגלית | שם בעברית | כמות | נכלל בסכום? |`).
+   - If the user asked only **what the basket contains** ("what is in a
+     typical weekly basket?"), stop here: do not call `compare_basket_prices`.
+     End by asking whether to price it at every chain.
+   - If the user asked what it **costs** or **where it is cheapest**, go on
+     to step 4.
 4. To price it, call `compare_basket_prices` once with every line where
    `include_in_chat_total` is true (`item_code` + `quantity` from the tool).
 5. Say clearly that produce (tomatoes, cucumbers, bananas), potatoes, and
