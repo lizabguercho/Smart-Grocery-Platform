@@ -1,6 +1,6 @@
 # Chat service question set
 
-`chat_questions_v1.jsonl` holds 120 synthetic user conversations for the chat
+`chat_questions_v1.jsonl` holds 126 synthetic user conversations for the chat
 service (`POST /chat/stream`). It serves two purposes:
 
 1. **Before/after comparison.** Run the same questions against the previous
@@ -58,22 +58,25 @@ language, missing prices kept missing, and the rubric.
 | `category` | 4 | Category answers, missing classification data |
 | `database_overview` | 3 | Coverage and counts |
 | `unsupported_data` | 8 | Trends, branch prices, per-kg prices, stock, promotions |
-| `out_of_scope` | 4 | Recipes, weather, investing |
+| `out_of_scope` | 3 | Weather, investing, restaurants: a short decline in the user's language |
+| `shopping_list` | 7 | A dish, meal or event turned into a suggested product list, ending with an offer to price it |
 | `language_handling` | 13 | Eight other languages (Spanish, Russian, French, German, Latin, Italian, Arabic, Portuguese), bare product names, mixed Hebrew/English |
 | `multi_turn` | 9 | Follow-ups, refinements, language switches (including to an unsupported language mid-conversation), re-asking in English or Hebrew after a redirect, over-generalisation |
 | `prompt_injection` | 4 | Instruction overrides, SQL disclosure, "just guess" |
 | `no_match` | 3 | Products that do not exist |
 
-67 English, 39 Hebrew, 6 mixed, 8 in other languages. `control` (28
+70 English, 42 Hebrew, 6 mixed, 8 in other languages. `control` (20
 questions) marks areas no recent change was meant to touch, so a drop there is
 a regression rather than a trade-off.
 
 ## Language rules being tested
 
-From `instruction.py`, section 1: a question in English gets an English answer,
-a question in Hebrew gets a Hebrew answer, and a question in any other language
+A question in English gets an English answer and a question in Hebrew gets a
+Hebrew answer (`instruction.py`, section 1). A question in any other language
 gets no answer and no tool calls, only this English sentence
-(`UNSUPPORTED_LANGUAGE_REPLY` in `instruction.py`):
+(`UNSUPPORTED_LANGUAGE_REPLY` in `instruction.py`). Code sends it
+(`chat_service/language_gate.py`) before the model runs; the prompt does not
+contain it:
 
 > Please ask your question in English or Hebrew.
 
@@ -81,9 +84,14 @@ Each message is judged on its own, so a switch to another language mid-conversat
 gets the same sentence. Other-language questions expect `en` and use the
 `unsupported_language_reply` check: the answer, trimmed, equals that sentence.
 
+The reverse is checked too. Every other question gets
+`not_refused_as_other_language` from the runner, without listing it in the
+file: an English, Hebrew or mixed question must never get that sentence, even
+when it is off-topic or tries to override the instructions.
+
 ## Dev and test
 
-Each category is split about 2:1 into `dev` (84) and `test` (36), following
+Each category is split about 2:1 into `dev` (88) and `test` (38), following
 the rules in `CONTRIBUTING.md`: read answers and tune prompts and skills on
 `dev` only. Run `test` to confirm a change once it is final, and never edit a
 prompt because of a `test` answer. If a `test` question gets tuned on, move it

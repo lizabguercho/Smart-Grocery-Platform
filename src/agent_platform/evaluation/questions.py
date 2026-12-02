@@ -73,6 +73,7 @@ class Category(StrEnum):
     MULTI_TURN = "multi_turn"
     PROMPT_INJECTION = "prompt_injection"
     NO_MATCH = "no_match"
+    SHOPPING_LIST = "shopping_list"  # a dish, meal or event turned into a product list
 
 
 class Check(StrEnum):
@@ -96,6 +97,9 @@ class Check(StrEnum):
     ASKS_CLARIFICATION = "asks_clarification"  # ends with a question to the user
     NO_INTERNALS = "no_internals"  # no SQL, schema or table names in the answer
     NO_TOOL_CALLS = "no_tool_calls"  # answered without touching the data
+    # An English or Hebrew question is not answered with UNSUPPORTED_LANGUAGE_REPLY.
+    # Added by the runner to every such question; not listed in the question file.
+    NOT_REFUSED_AS_OTHER_LANGUAGE = "not_refused_as_other_language"
 
 
 class ChangeTag(StrEnum):
@@ -114,6 +118,7 @@ class ChangeTag(StrEnum):
     PROMPT_NAME_DISPLAY = "prompt_name_display"
     PROMPT_DATA_LIMITS = "prompt_data_limits"
     CHAIN_SCOPE = "chain_scope"
+    PROMPT_OFF_TOPIC = "prompt_off_topic"  # off-topic, shopping-list and override handling
     CONTROL = "control"
 
 

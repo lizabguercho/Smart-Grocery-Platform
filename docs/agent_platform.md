@@ -316,5 +316,5 @@ rate limiter is driven by a fake clock, so nothing sleeps.
 Answer quality is measured separately, against a live model and database, with
 the synthetic question set in
 [`data/evaluation/chat_questions/`](../data/evaluation/chat_questions/README.md):
-120 conversations, mostly English and Hebrew, with the skills, tools and checks each one
+126 conversations, mostly English and Hebrew, with the skills, tools and checks each one
 expects, tagged by the change they exercise.
