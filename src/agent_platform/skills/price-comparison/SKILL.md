@@ -14,6 +14,12 @@ If the user lists several products and wants to know what the whole basket
 costs, or which chain is cheapest for the shop, load `basket-comparison`
 instead: it totals the basket in one tool call.
 
+## Reply language
+
+This playbook and its examples are in English, but they do not set the reply
+language. Answer a Hebrew question entirely in Hebrew: sentences, headings,
+table headers and chain names (רמי לוי, שופרסל, ויקטורי …).
+
 ## Procedure
 
 **1. Resolve the name to a barcode.** Unless the user already gave a numeric
