@@ -31,6 +31,7 @@ from src.agent_platform.chat_service.streaming import (
 from src.agent_platform.config import default_skills_directory
 from src.agent_platform.errors import ErrorCode, RateLimitExceededError
 from src.agent_platform.grocery.deps import AgentDeps
+from src.agent_platform.instruction import UNSUPPORTED_LANGUAGE_REPLY
 from src.agent_platform.rate_limit import RateLimiter
 from test.unit.conftest import FakeGroceryDatabase
 
@@ -266,3 +267,32 @@ def test_the_service_exposes_its_skills(database) -> None:
         "price-comparison",
         "chain-competitiveness",
     }
+
+
+@pytest.mark.anyio
+async def test_another_language_gets_the_fixed_reply_without_the_model(database) -> None:
+    store = InMemoryConversationStore()
+    model = TestModel(call_tools=["cheapest_chain_summary"], custom_output_text=ANSWER)
+    service = make_service(database, conversations=store, model=model)
+
+    events = await collect(service, ChatInput(message="¿Dónde está más barata la leche?"))
+
+    assert isinstance(events[-1], CompletedEvent)
+    assert events[-1].text == UNSUPPORTED_LANGUAGE_REPLY
+    assert not any(isinstance(event, ToolCallEvent) for event in events)
+    assert model.last_model_request_parameters is None
+    history = await store.history(events[0].conversation_id)
+    assert len(history) == 2
+
+
+@pytest.mark.anyio
+async def test_english_after_another_language_reaches_the_model(database) -> None:
+    service = make_service(database)
+    first = await collect(service, ChatInput(message="Où le lait est-il le moins cher ?"))
+
+    events = await collect(
+        service,
+        ChatInput(message="Sorry. Where is milk cheapest?", conversation_id=first[0].conversation_id),
+    )
+
+    assert events[-1].text == ANSWER

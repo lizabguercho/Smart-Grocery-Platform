@@ -22,10 +22,13 @@ from pydantic_ai import (
     AgentRunResultEvent,
     FunctionToolCallEvent,
     FunctionToolResultEvent,
+    ModelRequest,
+    ModelResponse,
     PartDeltaEvent,
     PartStartEvent,
     TextPart,
     TextPartDelta,
+    UserPromptPart,
 )
 from pydantic_ai.capabilities import ProcessHistory
 from pydantic_ai.exceptions import (
@@ -35,10 +38,12 @@ from pydantic_ai.exceptions import (
     UserError,
 )
 from pydantic_ai.models import Model
+from pydantic_ai.usage import RunUsage
 from pydantic_ai_skills import SkillsToolset
 
 from src.agent_platform.chat_service.context import build_history_processor
 from src.agent_platform.chat_service.conversations import ConversationStore
+from src.agent_platform.chat_service.language_gate import is_supported_language
 from src.agent_platform.chat_service.models import (
     AgentConfig,
     AgentRequest,
@@ -63,7 +68,10 @@ from src.agent_platform.errors import (
 )
 from src.agent_platform.grocery.deps import AgentDeps
 from src.agent_platform.grocery.grocery_toolset import build_grocery_toolset
-from src.agent_platform.instruction import AGENT_INSTRUCTIONS
+from src.agent_platform.instruction import (
+    AGENT_INSTRUCTIONS,
+    UNSUPPORTED_LANGUAGE_REPLY,
+)
 from src.agent_platform.rate_limit import RateLimiter
 
 LOGGER = logging.getLogger(__name__)
@@ -202,6 +210,11 @@ class SkillService(ChatService):
     ) -> AsyncIterator[StreamEvent]:
         """Run the agent and map its events onto the service's wire format."""
 
+        if not is_supported_language(request.message):
+            async for event in self._reply_unsupported_language(request, state):
+                yield event
+            return
+
         agent = self._create_agent(state)
         history = await self._conversations.history(request.conversation_id)
 
@@ -225,6 +238,27 @@ class SkillService(ChatService):
             request.conversation_id, list(result.new_messages())
         )
         yield state.record_usage(result.usage)
+        state.transition(AgentStatus.COMPLETED)
+        yield state.complete()
+
+    async def _reply_unsupported_language(
+        self, request: AgentRequest, state: StreamingState
+    ) -> AsyncIterator[StreamEvent]:
+        """Answer a message in another language with the fixed sentence.
+
+        The model is not called. The exchange is still stored, so the next
+        turn sees what the user asked and what they were told.
+        """
+
+        yield state.append_text(UNSUPPORTED_LANGUAGE_REPLY)
+        await self._conversations.append_messages(
+            request.conversation_id,
+            [
+                ModelRequest(parts=[UserPromptPart(content=request.message)]),
+                ModelResponse(parts=[TextPart(content=UNSUPPORTED_LANGUAGE_REPLY)]),
+            ],
+        )
+        yield state.record_usage(RunUsage())
         state.transition(AgentStatus.COMPLETED)
         yield state.complete()
 

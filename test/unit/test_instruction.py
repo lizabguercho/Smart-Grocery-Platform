@@ -29,9 +29,9 @@ def test_instructions_contain_key_operating_principles() -> None:
     assert "Hebrew" in AGENT_INSTRUCTIONS
 
 
-def test_unsupported_languages_get_the_fixed_english_reply() -> None:
+def test_the_other_language_reply_is_sent_by_code_not_the_prompt() -> None:
     from src.agent_platform.instruction import UNSUPPORTED_LANGUAGE_REPLY
 
     assert UNSUPPORTED_LANGUAGE_REPLY == "Please ask your question in English or Hebrew."
-    assert f'"{UNSUPPORTED_LANGUAGE_REPLY}"' in AGENT_INSTRUCTIONS
-    assert "do not answer the question" in AGENT_INSTRUCTIONS
+    # In the prompt, the model also used it to refuse off-topic English questions.
+    assert UNSUPPORTED_LANGUAGE_REPLY not in AGENT_INSTRUCTIONS
