@@ -14,6 +14,21 @@ For one product, or several products the user wants priced one by one (no
 total), use the `price-comparison` skill instead. For "which chain wins most
 often overall", use `chain-competitiveness`.
 
+## Reply language
+
+This playbook and its examples are in English, but they do not set the reply
+language. Answer a Hebrew question entirely in Hebrew: the opening line,
+headings, table headers, chain names, the savings sentence and every note.
+The **only** English in a Hebrew answer is the English-name column of
+Table A. An English question gets an English answer with the English
+headings shown further down.
+
+Only for a **Hebrew** question, use these Hebrew headings and headers:
+
+- Table A: `### מחירי הפריטים` — `| שם באנגלית | שם בעברית | כמות | <רשת> (₪) | … | הכי זול |`
+- Table B: `### סה״כ לפי רשת` — `| רשת | סה״כ סל (₪) | מלא? | תוספת מול הזול (₪) | פריטים מתומחרים | חסרים |`
+- Complete / partial: `כן` / `חלקי (N מתוך M)`
+
 ## Which chains take part
 
 `compare_basket_prices` prices every line at every chain in the database and
@@ -108,9 +123,7 @@ Build both tables from `compare_basket_prices` only (use each line's
   `extra_cost_vs_cheapest`, `priced_lines`, `missing_item_codes`).
 - Incomplete chain: show the partial total only if the tool returned one, and
   label it "partial (N of M)" where M is `compared_lines` — never as the full
-  basket. Write `—` in its "Extra vs cheapest" cell: the tool still fills
-  `extra_cost_vs_cheapest`, but it compares a smaller basket and would
-  mislead.
+  basket. Its `extra_cost_vs_cheapest` is null: write `—`.
 - Rank "cheapest one-store shop" **only** among `is_complete=true`.
 
 ### Total savings (required)
@@ -122,10 +135,16 @@ After Table B, state **total one-store savings** from the tool:
   (`cheapest_single_chains`) versus the most expensive complete chain (name
   both).
 
-**When no chain is complete**, the tool falls back to comparing partial
-totals, so these saving figures and `cheapest_single_chains` compare baskets
-of different contents. Do not present them as a basket saving or name a
-winner; say no chain prices every line, and point to the missing lines.
+The saving fields are null unless at least two chains are complete. Never
+write a ₪0 saving:
+
+- **Tied complete chains** (saving is 0): say they cost the same, naming
+  them; do not write a ₪0 saving.
+- **One complete chain:** name it (`cheapest_single_chains`) as the only
+  chain that prices the whole basket. There is no one-store saving to state.
+- **No complete chain:** `cheapest_single_chains` is empty and the savings
+  are null. Name no winner; say no chain prices every line and point to the
+  missing lines.
 
 Then state `mixed_store_total` and, when present,
 `mixed_vs_cheapest_single_absolute_saving` / percent as optional extra savings

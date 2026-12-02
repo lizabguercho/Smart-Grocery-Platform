@@ -599,6 +599,44 @@ async def test_compare_basket_prices_excludes_missing_codes_and_null_prices(
     assert by_chain["Shufersal"].is_complete is True
     assert by_chain["Shufersal"].total == pytest.approx(13.00)
     assert result.mixed_store_total == pytest.approx(13.00)
+    # One complete chain: it wins, but there is nothing to save against.
+    assert result.cheapest_single_chains == ["Shufersal"]
+    assert result.most_expensive_single_total is None
+    assert result.single_chain_absolute_saving is None
+    assert result.single_chain_percent_saving is None
+    assert by_chain["Shufersal"].extra_cost_vs_cheapest == pytest.approx(0.0)
+    # A partial total is not comparable, so no (negative) extra cost.
+    assert by_chain["Victory"].extra_cost_vs_cheapest is None
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_names_no_winner_when_no_chain_is_complete(
+    toolset,
+) -> None:
+    database = FakeGroceryDatabase(
+        rows={
+            COMPARE_BASKET: basket_rows(101, "חלב", {SHUFERSAL: Decimal("5.00")})
+            + basket_rows(202, "לחם", {VICTORY: Decimal("8.00")})
+        }
+    )
+
+    result = await call(
+        toolset,
+        "compare_basket_prices",
+        database,
+        items=[
+            BasketItemInput(item_code=101, quantity=1),
+            BasketItemInput(item_code=202, quantity=1),
+        ],
+    )
+
+    assert all(not total.is_complete for total in result.single_chain_totals)
+    assert result.cheapest_single_chains == []
+    assert result.cheapest_single_total is None
+    assert result.single_chain_absolute_saving is None
+    assert all(total.extra_cost_vs_cheapest is None for total in result.single_chain_totals)
+    assert result.mixed_store_total == pytest.approx(13.00)
+    assert result.mixed_vs_cheapest_single_absolute_saving is None
 
 
 @pytest.mark.anyio

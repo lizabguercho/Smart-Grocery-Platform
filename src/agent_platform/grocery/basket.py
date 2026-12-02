@@ -26,7 +26,10 @@ BASKET_NOTE = (
     "at every chain in grocery.chain_prices. Prices are per-chain medians. "
     "Only chains that price at least one line are listed, in "
     "chains_compared order (complete chains cheapest first). Rank one-store "
-    "shops only when is_complete=true. Incomplete chains may show a partial "
+    "shops only when is_complete=true; with no complete chain there is no "
+    "cheapest one-store shop, and with only one complete chain there is no "
+    "one-store saving (both are null, not ₪0). extra_cost_vs_cheapest is null "
+    "for incomplete chains. Incomplete chains may show a partial "
     "total for priced lines only — never treat missing/NULL as ₪0 and never "
     "call a partial total the full basket. mixed_store_total picks the "
     "cheapest available chain per line and may require shopping at more than "
@@ -205,30 +208,22 @@ def build_basket_comparison(
             )
         )
 
-    complete_totals = [
-        total.total
+    # Only complete one-store baskets can be ranked against each other: a
+    # partial total leaves out lines and is not a price for the whole shop.
+    # With no complete chain there is no winner; with one there is a winner
+    # but nothing to save against, so the saving stays None (never ₪0).
+    complete = [
+        total
         for total in single_chain_totals
         if total.is_complete and total.total is not None
     ]
-    # Prefer complete single-chain baskets for "which chain wins the shop".
-    # If none is complete, fall back to whatever partial totals exist and let
-    # missing_item_codes / per-chain gaps explain the limitation.
-    ranked_totals = complete_totals or [
-        total.total
-        for total in single_chain_totals
-        if total.total is not None
-    ]
-    cheapest_single_total = min(ranked_totals) if ranked_totals else None
-    most_expensive_single_total = max(ranked_totals) if ranked_totals else None
-    source_totals = (
-        [total for total in single_chain_totals if total.is_complete]
-        if complete_totals
-        else [total for total in single_chain_totals if total.total is not None]
+    complete_totals = [total.total for total in complete]
+    cheapest_single_total = min(complete_totals) if complete_totals else None
+    most_expensive_single_total = (
+        max(complete_totals) if len(complete_totals) >= 2 else None
     )
     cheapest_single_chains = [
-        total.chain
-        for total in source_totals
-        if total.total == cheapest_single_total
+        total.chain for total in complete if total.total == cheapest_single_total
     ]
 
     single_saving = None
@@ -251,7 +246,9 @@ def build_basket_comparison(
             is_complete=total.is_complete,
             extra_cost_vs_cheapest=(
                 round(total.total - cheapest_single_total, PRICE_PRECISION)
-                if total.total is not None and cheapest_single_total is not None
+                if total.is_complete
+                and total.total is not None
+                and cheapest_single_total is not None
                 else None
             ),
         )

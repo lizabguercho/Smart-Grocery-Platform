@@ -295,13 +295,11 @@ def validate_savings(result: BasketComparison) -> list[BasketValidationFinding]:
         for total in result.single_chain_totals
         if total.is_complete and total.total is not None
     ]
-    ranked_totals = complete_totals or [
-        total.total
-        for total in result.single_chain_totals
-        if total.total is not None
-    ]
-    expected_cheapest = min(ranked_totals) if ranked_totals else None
-    expected_most_expensive = max(ranked_totals) if ranked_totals else None
+    # Only complete chains are ranked; a saving needs at least two of them.
+    expected_cheapest = min(complete_totals) if complete_totals else None
+    expected_most_expensive = (
+        max(complete_totals) if len(complete_totals) >= 2 else None
+    )
 
     if result.cheapest_single_total != expected_cheapest:
         findings.append(
@@ -362,19 +360,12 @@ def validate_savings(result: BasketComparison) -> list[BasketValidationFinding]:
             )
         )
 
-    source_totals = (
-        [total for total in result.single_chain_totals if total.is_complete]
-        if complete_totals
-        else [
-            total
-            for total in result.single_chain_totals
-            if total.total is not None
-        ]
-    )
     expected_cheapest_chains = [
         total.chain
-        for total in source_totals
-        if total.total == expected_cheapest
+        for total in result.single_chain_totals
+        if total.is_complete
+        and total.total is not None
+        and total.total == expected_cheapest
     ]
     if result.cheapest_single_chains != expected_cheapest_chains:
         findings.append(
@@ -391,7 +382,9 @@ def validate_savings(result: BasketComparison) -> list[BasketValidationFinding]:
     for chain_total in result.single_chain_totals:
         expected_extra = (
             round(chain_total.total - expected_cheapest, PRICE_PRECISION)
-            if chain_total.total is not None and expected_cheapest is not None
+            if chain_total.is_complete
+            and chain_total.total is not None
+            and expected_cheapest is not None
             else None
         )
         if chain_total.extra_cost_vs_cheapest != expected_extra:
