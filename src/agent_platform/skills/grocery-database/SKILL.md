@@ -8,9 +8,14 @@ compatibility: Requires the REMOTE_DB_* connection to the shared analytical data
 # Grocery analytical database
 
 The chat service reads the shared analytical layer of the Smart Grocery
-Platform: grocery prices from eleven Israeli supermarket chains: Shufersal,
-Rami Levy, Victory, Yochananof, Osher Ad, Tiv Taam, Keshet Teamim,
-Mahsanei HaShuk, Carrefour, Super Bareket and Hatzi Hinam.
+Platform: grocery prices from Israeli supermarket chains.
+
+**Answer coverage questions from `database_overview`.** Which chains, how many
+products, stores or categories: call `database_overview` and answer from its
+result (`chains`, `products`, `comparable_products`, `stores`,
+`available_categories`). Do not answer from chain names written in your
+instructions: the data can gain or lose a chain, and only the tool knows the
+counts.
 
 ## What you can query
 
@@ -25,9 +30,9 @@ cannot be answered by combining these tools, say so.
 | `compare_basket_prices` | "What does this multi-product basket cost at each chain?" |
 | `cheapest_chain_summary` | "Which chain is cheapest most often?" |
 | `category_price_summary` | "Which chain is cheapest for dairy / snacks?" |
-| `database_overview` | "How much data is there? What categories exist?" |
+| `database_overview` | "Which chains are covered? How much data is there? What categories exist?" |
 
-Every price tool covers all eleven chains. For basket questions, load the
+Every price tool covers every chain in the data. For basket questions, load the
 `basket-comparison` skill.
 
 Read `REFERENCE.md` for the table and column definitions behind these tools.

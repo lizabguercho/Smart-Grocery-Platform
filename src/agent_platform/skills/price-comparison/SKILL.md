@@ -1,6 +1,6 @@
 ---
 name: price-comparison
-description: Answer "where is this product cheapest" for a specific product the user names, by resolving the name to a barcode and comparing chain prices. Load this when the question is about one product, or a few products the user wants priced one by one. For a basket total, load basket-comparison instead.
+description: Answer "where is this product cheapest" for a specific product the user names, by resolving the name to a barcode and comparing chain prices. Load this when the question is about one product, or a few products the user explicitly wants priced one by one. Several products bought together (a basket total, or where to buy them, as in "where is it cheapest to buy milk, eggs and bread?") are a basket question, so load basket-comparison instead.
 license: MIT
 compatibility: Requires the find_products and compare_product_prices tools.
 ---
@@ -11,8 +11,9 @@ Use this when the user asks about a specific product: "where is Tnuva milk
 cheapest", "how much is this barcode in each chain", "is X cheaper at Victory".
 
 If the user lists several products and wants to know what the whole basket
-costs, or which chain is cheapest for the shop, load `basket-comparison`
-instead: it totals the basket in one tool call.
+costs, or where to buy them ("where is it cheapest to buy milk, eggs and
+bread?"), load `basket-comparison` instead: it totals the basket in one tool
+call. Price products one by one only when the user asks for that.
 
 ## Reply language
 

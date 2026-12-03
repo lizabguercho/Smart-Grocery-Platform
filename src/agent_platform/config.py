@@ -47,7 +47,11 @@ DEFAULT_MAX_TOKENS = 2048
 DEFAULT_TOP_P = 1.0
 
 DEFAULT_REQUEST_LIMIT = 12
-DEFAULT_TOOL_CALLS_LIMIT = 20
+# A basket of MAX_BASKET_LINES (30) products needs one find_products call per
+# product, plus load_skill, compare_basket_prices and a few retries. The model
+# sends the searches in one step, and the limit is checked for the whole step
+# before any tool runs, so a lower limit refuses large baskets outright.
+DEFAULT_TOOL_CALLS_LIMIT = 40
 DEFAULT_TOTAL_TOKENS_LIMIT = 120_000
 
 DEFAULT_RATE_LIMIT_REQUESTS_PER_MINUTE = 20

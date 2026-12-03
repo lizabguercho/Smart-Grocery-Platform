@@ -1,6 +1,6 @@
 ---
 name: basket-comparison
-description: Total a multi-product shopping basket at every Israeli chain that prices it, including the curated Israeli weekly basket. Load this when the user lists several products and wants a basket total, asks for a typical/weekly Israeli basket, or asks which chain is cheapest for their basket.
+description: Total a multi-product shopping basket at every Israeli chain that prices it, including the curated Israeli weekly basket. Load this when the user lists several products and wants a basket total or asks where to buy them ("where is it cheapest to buy milk, eggs and bread?"), asks for a typical/weekly Israeli basket, or asks which chain is cheapest for their basket.
 license: MIT
 compatibility: Requires find_products, get_typical_weekly_basket, and compare_basket_prices.
 ---
@@ -68,21 +68,27 @@ list, or wants prices for the typical weekly basket without listing items:
 
 ## Custom basket procedure
 
-**1. Resolve every name to a barcode.** For each product the user named, call
-`find_products` with a short **Hebrew** query (translate English first:
-milk→חלב, eggs→ביצים, Thai rice→אורז תאילנדי). The tool also expands common
-English grocery words and broadens pack-size tokens, but Hebrew is more
-reliable. Prefer comparable matches (`is_comparable=true`); a
+**1. Resolve every name to a barcode.** Call `find_products` once per product,
+**all in the same step** (one batch of parallel calls), not one product per
+step: answering is limited to a few steps, so searching one by one runs out
+before a long basket is priced. Use a short **Hebrew** query (translate
+English first: milk→חלב, eggs→ביצים, Thai rice→אורז תאילנדי). The tool also
+expands common English grocery words and broadens pack-size tokens, but Hebrew
+is more reliable. Prefer comparable matches (`is_comparable=true`); a
 non-comparable barcode comes back in `missing_item_codes`.
 
 - No matches: retry once with a broader Hebrew term (the main product noun,
   optionally plus a size number) before telling the user it is missing.
+  Send all such retries together in one step too.
 - Brand given (or a barcode): use that match.
-- Only a type and size with no brand ("milk 1L", "eggs 12"): several products
-  fit and each has its own price. Either ask which one they want, or pick one
-  comparable match and **say which brand and size you picked** so the user can
-  swap it. Never silently choose.
+- Only a type and size with no brand ("milk 1L", "eggs 12"), or several
+  matches for a brand: pick one comparable match and **say which brand and
+  size you picked** so the user can swap it. Never silently choose.
 - Reject clearly wrong matches (apple sauce for apples, pet food for salmon).
+- **Price what you found; do not stop to ask first.** If some products are
+  missing or have several matches, still call `compare_basket_prices` with the
+  products you resolved, then name the missing products and the picks the user
+  may want to swap. Ask instead of pricing only when no product resolved.
 
 **2. Confirm quantities.** Default quantity is 1 when the user did not say.
 Use the quantities they stated (for example 2× milk). Duplicate barcodes are
