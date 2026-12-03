@@ -168,6 +168,12 @@ def build_basket_comparison(
             for total in line_totals
             if total.price is not None and total.price == cheapest_line_total
         ]
+        most_expensive_line_total = max(priced_totals) if priced_totals else None
+        most_expensive_chains = [
+            total.chain
+            for total in line_totals
+            if total.price is not None and total.price == most_expensive_line_total
+        ]
         lines.append(
             BasketLineComparison(
                 item_code=request.item_code,
@@ -178,6 +184,8 @@ def build_basket_comparison(
                 line_totals=line_totals,
                 cheapest_chains=cheapest_chains,
                 cheapest_line_total=cheapest_line_total,
+                most_expensive_chains=most_expensive_chains,
+                most_expensive_line_total=most_expensive_line_total,
             )
         )
 
@@ -288,5 +296,6 @@ def build_basket_comparison(
         mixed_vs_cheapest_single_absolute_saving=mixed_vs_cheapest_saving,
         mixed_vs_cheapest_single_percent_saving=mixed_vs_cheapest_percent,
         chains_compared=[chain_names[chain_id] for chain_id in chain_ids],
+        complete_chain_count=sum(total.is_complete for total in single_chain_totals),
         note=BASKET_NOTE,
     )

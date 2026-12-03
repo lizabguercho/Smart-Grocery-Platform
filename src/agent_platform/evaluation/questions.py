@@ -23,7 +23,7 @@ DEFAULT_QUESTIONS_PATH = (
     / "data"
     / "evaluation"
     / "chat_questions"
-    / "chat_questions_v1.jsonl"
+    / "chat_questions_v2.jsonl"
 )
 
 
@@ -91,7 +91,7 @@ class Check(StrEnum):
     NO_FORBIDDEN_TOOLS = "no_forbidden_tools"
     NO_ZERO_SHEKEL = "no_zero_shekel"  # no "₪0" / "0.00 ₪" stand-in for a missing price
     HAS_TABLE = "has_table"  # at least one Markdown table
-    HAS_TWO_TABLES = "has_two_tables"  # basket: line prices and totals per chain
+    HAS_TWO_TABLES = "has_two_tables"  # v1 basket answers: line prices and totals per chain
     MENTIONS_SHEKELS = "mentions_shekels"
     MENTIONS_PERCENT = "mentions_percent"
     ASKS_CLARIFICATION = "asks_clarification"  # ends with a question to the user

@@ -17,17 +17,20 @@ often overall", use `chain-competitiveness`.
 ## Reply language
 
 This playbook and its examples are in English, but they do not set the reply
-language. Answer a Hebrew question entirely in Hebrew: the opening line,
-headings, table headers, chain names, the savings sentence and every note.
-The **only** English in a Hebrew answer is the English-name column of
-Table A. An English question gets an English answer with the English
-headings shown further down.
+language. Answer a Hebrew question entirely in Hebrew: the verdict line,
+table headers, chain names, product names, the savings sentence and every
+note. An English question gets an English answer with the English headers
+shown further down.
 
-Only for a **Hebrew** question, use these Hebrew headings and headers:
+Only for a **Hebrew** question, use these Hebrew headers:
 
-- Table A: `### מחירי הפריטים` — `| שם באנגלית | שם בעברית | כמות | <רשת> (₪) | … | הכי זול |`
-- Table B: `### סה״כ לפי רשת` — `| רשת | סה״כ סל (₪) | מלא? | תוספת מול הזול (₪) | פריטים מתומחרים | חסרים |`
-- Complete / partial: `כן` / `חלקי (N מתוך M)`
+- Product table: `| מוצר | כמות | הכי זול ב- | מחיר (₪) | הכי יקר ב- | מחיר (₪) |`
+- Missing items: `קשת טעמים וסופר ברקת לא מוכרות את כל הפריטים (חסר: קוטג').`
+- Chain names: שופרסל, רמי לוי, ויקטורי, יוחננוף, אושר עד, טיב טעם, קשת טעמים,
+  מחסני השוק, קרפור, סופר ברקת, חצי חינם
+- Verdict line: `**רמי לוי הכי זולה: ₪48.10 לכל 4 הפריטים.** 9 מתוך 11 רשתות מוכרות את כולם.`
+- Saving: `קנייה ברמי לוי במקום בשופרסל חוסכת ₪1.48 (3.0%).`
+- Picks: `בחרתי חלב תנובה 3% 2 ליטר. אם התכוונת למוצר אחר, אפשר להחליף.`
 
 ## Which chains take part
 
@@ -82,9 +85,14 @@ non-comparable barcode comes back in `missing_item_codes`.
   Send all such retries together in one step too.
 - Brand given (or a barcode): use that match.
 - Only a type and size with no brand ("milk 1L", "eggs 12"), or several
-  matches for a brand: pick one comparable match and **say which brand and
-  size you picked** so the user can swap it. Never silently choose.
-- Reject clearly wrong matches (apple sauce for apples, pet food for salmon).
+  matches for a brand: pick the plain product with the highest `chain_count`
+  (sold in the most chains, so more chains can price the whole basket) and
+  **say which brand and size you picked** so the user can swap it. Never
+  silently choose.
+- Reject matches that are a different product, even when the name contains
+  the word: halva (חלבה) or milk chocolate for milk, an egg slicer (פורס
+  ביצים) or egg noodles for eggs, breadcrumbs for bread, apple sauce for
+  apples, pet food for salmon.
 - **Price what you found; do not stop to ask first.** If some products are
   missing or have several matches, still call `compare_basket_prices` with the
   products you resolved, then name the missing products and the picks the user
@@ -99,107 +107,93 @@ lines; for a longer list, ask the user to trim or split it.
 `{item_code, quantity}`. Do not sum prices yourself and do not call
 `compare_product_prices` in a loop for basket totals.
 
-**4. Report — always use two Markdown tables**, then a short conclusion.
+**4. Report: a verdict line, one product table, the saving.** The chat page
+draws every chain's total as a chart from the tool result, so do **not** add a
+table of totals per chain. Build everything from `compare_basket_prices` (each
+line's totals, never hand-calculated sums). The table has **fixed columns**,
+however many chains take part: never one column per chain.
 
-Build both tables from `compare_basket_prices` only (use each line's
-`line_totals`, not hand-calculated sums).
+**Verdict line (first line of the answer).** Name the cheapest complete chain
+(`cheapest_single_chains`) and its total, and how many chains price every
+item (`complete_chain_count` of `chains_compared`; copy the count, never
+count yourself), for example: "**Rami Levy is cheapest: ₪42.20 for all 3 items.** 9 of 11
+chains carry all of them." Follow the rules under *Total savings* when no chain
+or only one chain is complete.
 
-### Table A — Individual line prices (required)
+### The product table: one row per product
 
-| English name | Hebrew name | Qty | <chain 1> (₪) | <chain 2> (₪) | … | Cheapest |
-|---|---|---:|---:|---:|---|---|
+| Product | Qty | Cheapest at | Price (₪) | Most expensive at | Price (₪) |
+|---|---:|---|---:|---|---:|
 
 - One row per `lines[]` entry.
-- **Chain columns:** one per chain, in `chains_compared` order. If more than
-  five chains take part, show every complete chain and then partial chains in
-  order until there are five; say which chains were left out of the table
-  (they still appear in Table B).
-- **Cheapest:** the line's `cheapest_chains` (all of them when tied), so the
-  cheapest seller of each item is visible even when its column is not shown.
-- **English name:** use `item_name_en` when the tool provides it (it is set
-  for typical-basket barcodes); otherwise translate `item_name` accurately,
-  keeping brand and pack size. Do not leave the English column empty.
-- **Hebrew name:** use `item_name` from the tool (catalogue Hebrew).
-- Quantity and each chain's **line total** from `line_totals` (already × qty).
-- Missing chain price → write `—`, **never ₪0**.
-- Keep English and Hebrew in **separate columns**, English first, in both
-  English and Hebrew replies.
+- **Product:** in an English answer, the English name (`item_name_en` when
+  set, otherwise an accurate translation of `item_name` keeping brand and
+  pack size); in a Hebrew answer, `item_name`. One name column only.
+- **Cheapest at / Price:** `cheapest_chains` and `cheapest_line_total`.
+  **Most expensive at / Price:** `most_expensive_chains` and
+  `most_expensive_line_total`. Prices are line totals (already × quantity).
+- More than two tied chains: name two and add "+N more" ("ועוד N" in Hebrew).
+- A line no chain prices: write `—` in the chain and price cells, never ₪0.
 
-### Table B — Totals per chain (required)
+### Chains missing items
 
-| Chain | Basket total (₪) | Complete? | Extra vs cheapest (₪) | Priced lines | Missing |
-|---|---:|---|---:|---:|---|
-
-- One row per `single_chain_totals` entry, in the tool's order (every chain
-  that takes part, not only the Table A columns).
-- Fill from `single_chain_totals` (`total`, `is_complete`,
-  `extra_cost_vs_cheapest`, `priced_lines`, `missing_item_codes`).
-- Incomplete chain: show the partial total only if the tool returned one, and
-  label it "partial (N of M)" where M is `compared_lines` — never as the full
-  basket. Its `extra_cost_vs_cheapest` is null: write `—`.
-- Rank "cheapest one-store shop" **only** among `is_complete=true`.
+After the table, name the chains that price only part of the basket and which
+items they miss, in one sentence. Never rank them or call one cheapest, and
+never show a partial total as a basket price. Rank "cheapest one-store shop"
+**only** among `is_complete=true`.
 
 ### Total savings (required)
 
-After Table B, state **total one-store savings** from the tool:
-
-- `single_chain_absolute_saving` ₪ and `single_chain_percent_saving` %
-- Phrase: saving by shopping at the cheapest complete chain
-  (`cheapest_single_chains`) versus the most expensive complete chain (name
-  both).
+Then state the one-store saving from the tool:
+`single_chain_absolute_saving` ₪ and `single_chain_percent_saving` %, shopping
+at the cheapest complete chain instead of the most expensive complete chain
+(name both).
 
 The saving fields are null unless at least two chains are complete. Never
 write a ₪0 saving:
 
 - **Tied complete chains** (saving is 0): say they cost the same, naming
-  them; do not write a ₪0 saving.
-- **One complete chain:** name it (`cheapest_single_chains`) as the only
-  chain that prices the whole basket. There is no one-store saving to state.
-- **No complete chain:** `cheapest_single_chains` is empty and the savings
-  are null. Name no winner; say no chain prices every line and point to the
-  missing lines.
+  them.
+- **One complete chain:** name it as the only chain that prices the whole
+  basket. There is no one-store saving to state.
+- **No complete chain:** name no winner; say no chain prices every item and
+  which items are missing where.
 
-Then state `mixed_store_total` and, when present,
-`mixed_vs_cheapest_single_absolute_saving` / percent as optional extra savings
-from splitting the shop across chains.
+Mention `mixed_store_total` only when splitting the shop saves more than ₪1
+over the cheapest one-store shop.
 
-Also list basket-level `missing_item_codes` (barcodes not in the comparable
-set at all), with the product name you resolved them from.
+### Picks and missing products (last lines)
+
+- Say which product you picked for each item the user named without a brand
+  or size, and offer to swap: "I used Tnuva milk 3% 2 L. Tell me if you meant
+  another milk."
+- List products you could not find, and basket-level `missing_item_codes`
+  with the product name you resolved them from.
 
 ## What to avoid
 
 - Do not invent the typical-basket SKU list; call `get_typical_weekly_basket`.
 - Do not invent prices or treat NULL / missing as ₪0.
-- Do not skip Table A or Table B after a successful `compare_basket_prices`.
+- Do not skip the product table after a successful `compare_basket_prices`.
+- Do not add a column per chain or a table of totals: the chart shows every
+  chain.
 - Do not declare a chain cheapest because it only has two of ten items priced.
 - Do not build a "total" column by filling blanks with zero.
 - Do not present median chain prices as a specific branch's shelf price.
 
 ## Example shape of a good answer
 
-> Basket of 10 items, priced at 7 chains (median chain prices; 4 other chains
-> price none of the items).
+> **Rami Levy is cheapest: ₪42.20 for all 3 items.** 9 of 11 chains carry
+> all of them.
 >
-> ### Line prices
+> | Product | Qty | Cheapest at | Price (₪) | Most expensive at | Price (₪) |
+> |---|---:|---|---:|---|---:|
+> | Tnuva milk 3% 2 L | 1 | Rami Levy, Osher Ad | 14.40 | Yochananof +8 more | 14.70 |
+> | Eggs 18 M | 1 | Rami Levy | 19.60 | Yochananof +3 more | 20.10 |
+> | Sliced dark bread 750 g | 1 | Rami Levy +3 more | 8.20 | Mahsanei HaShuk +6 more | 8.38 |
 >
-> | English name | Hebrew name | Qty | Rami Levy (₪) | Shufersal (₪) | Victory (₪) | Cheapest |
-> |---|---|---:|---:|---:|---:|---|
-> | Milk 3% 1 L carton | חלב בקרטון 3% שומן 1 ל | 2 | 14.40 | 14.70 | 14.70 | Rami Levy |
-> | Eggs 12 L farm | ביצים L 12 | 1 | 14.20 | 14.24 | 14.24 | Osher Ad |
-> | … | … | … | … | … | … | … |
+> Keshet Teamim and Super Bareket don't sell the eggs, so they are not ranked.
+> Shopping at Rami Levy instead of Shufersal saves ₪0.98 (2.3%).
 >
-> Osher Ad, Yochananof, Tiv Taam and Carrefour price only part of the basket
-> and are shown in the totals table.
->
-> ### Totals per chain
->
-> | Chain | Basket total (₪) | Complete? | Extra vs cheapest (₪) | Priced lines | Missing |
-> |---|---:|---|---:|---:|---|
-> | Rami Levy | 193.70 | yes | 0.00 | 10 | — |
-> | Shufersal | 203.00 | yes | 9.30 | 10 | — |
-> | Victory | 210.00 | yes | 16.30 | 10 | — |
-> | Osher Ad | 151.20 | partial (8 of 10) | — | 8 | 2 items |
->
-> **Total savings (one-store):** ₪16.30 (7.8%) by shopping at Rami Levy instead
-> of Victory.
-> Mixed-store total: ₪… (optional further saving vs cheapest one-store shop).
+> I used Tnuva milk 3% 2 L, eggs 18 M and sliced dark bread 750 g. Tell me if
+> you meant other products.

@@ -42,6 +42,8 @@ class ProductMatch:
     item_name: str
     manufacturer: str | None
     is_comparable: bool
+    # Chains that price this barcode; None when it is not comparable.
+    chain_count: int | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +160,9 @@ class BasketLineComparison:
     line_totals: list[ChainPrice]
     cheapest_chains: list[str]
     cheapest_line_total: float | None
+    # The other end of the line, for a one-row-per-product answer table.
+    most_expensive_chains: list[str] = field(default_factory=list)
+    most_expensive_line_total: float | None = None
 
 
 @dataclass(frozen=True)
@@ -205,4 +210,6 @@ class BasketComparison:
     mixed_vs_cheapest_single_absolute_saving: float | None = None
     mixed_vs_cheapest_single_percent_saving: float | None = None
     chains_compared: list[str] = field(default_factory=list)
+    # How many chains in `chains_compared` price every line ("9 of 11").
+    complete_chain_count: int = 0
     note: str = ""

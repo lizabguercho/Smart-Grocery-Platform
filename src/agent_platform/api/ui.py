@@ -24,7 +24,8 @@ CHAT_UI_HTML = """<!DOCTYPE html>
     .prose pre { background: #0f172a; padding: 0.75rem 1rem; border-radius: 0.5rem; overflow-x: auto; }
     .prose code { color: #38bdf8; font-size: 0.875em; }
     .prose table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; font-size: 0.875rem; }
-    .prose th, .prose td { padding: 0.5rem 0.75rem; border: 1px solid #334155; text-align: left; }
+    .prose th, .prose td { padding: 0.5rem 0.75rem; border: 1px solid #334155; text-align: start; }
+    .prose p, .prose li { unicode-bidi: plaintext; }
     .prose th { background: #1e293b; font-weight: 600; }
     .prose tr:nth-child(even) { background: #0f172a80; }
     .prose p { margin-bottom: 0.75rem; line-height: 1.6; }
@@ -335,6 +336,112 @@ CHAT_UI_HTML = """<!DOCTYPE html>
       return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
+    // --- Basket chart -----------------------------------------------------
+    // Drawn from compare_basket_prices' own numbers (the tool_result event's
+    // `data`), not from the model's text, so it is always exact. Bars show
+    // each complete chain's basket total from ₪0, so a 3% spread looks as
+    // small as it is; the column beside them gives the exact extra cost.
+    // Chains missing items are listed, not ranked.
+    const CHAIN_NAMES_HE = {
+      'Shufersal': 'שופרסל', 'Rami Levy': 'רמי לוי', 'Victory': 'ויקטורי',
+      'Yochananof': 'יוחננוף', 'Osher Ad': 'אושר עד', 'Tiv Taam': 'טיב טעם',
+      'Keshet Teamim': 'קשת טעמים', 'Mahsanei HaShuk': 'מחסני השוק',
+      'Carrefour': 'קרפור', 'Super Bareket': 'סופר ברקת', 'Hatzi Hinam': 'חצי חינם',
+    };
+    const BASKET_LABELS = {
+      en: {
+        cheapest: 'Cheapest', total: 'Basket total', save: 'You save',
+        vs: 'vs.', complete: 'Chains with every item', of: 'of',
+        bars: 'Basket total per chain', spread: (n, amount, pct) => `All ${n} chains with every item are within ${amount} (${pct}%) of each other.`, missing: 'items',
+        none: 'No chain prices every item', badge: 'Cheapest',
+        only: 'The only chain with every item', same: 'Same price at',
+      },
+      he: {
+        cheapest: 'הכי זול', total: 'סה״כ סל', save: 'חיסכון',
+        vs: 'לעומת', complete: 'רשתות עם כל הפריטים', of: 'מתוך',
+        bars: 'סה״כ הסל בכל רשת', spread: (n, amount, pct) => `כל ${n} הרשתות עם כל הפריטים בטווח של ${amount} (${pct}%) זו מזו.`, missing: 'פריטים',
+        none: 'אין רשת עם כל הפריטים', badge: 'הכי זול',
+        only: 'הרשת היחידה עם כל הפריטים', same: 'אותו מחיר ב-',
+      },
+    };
+
+    function isHebrewText(text) {
+      return /[א-ת]/.test(text || '');
+    }
+
+    function shekels(value) {
+      return '₪' + Number(value).toFixed(2);
+    }
+
+    function statBox(label, value, note) {
+      return `<div class="flex-1 min-w-[140px] rounded-lg bg-slate-800/60 px-3 py-2">
+        <div class="text-[11px] text-slate-400">${escapeHtml(label)}</div>
+        <div class="text-base font-semibold text-slate-100">${escapeHtml(value)}</div>
+        ${note ? `<div class="text-[11px] text-slate-400">${escapeHtml(note)}</div>` : ''}
+      </div>`;
+    }
+
+    function renderBasketChart(box, data, hebrew) {
+      const t = BASKET_LABELS[hebrew ? 'he' : 'en'];
+      const chainName = (name) => (hebrew && CHAIN_NAMES_HE[name]) || name;
+      const totals = data.single_chain_totals || [];
+      const complete = totals.filter((row) => row.is_complete && row.total !== null);
+      const partial = totals.filter((row) => !row.is_complete);
+      const lines = data.compared_lines || 0;
+
+      const stats = [];
+      if (complete.length) {
+        const winners = (data.cheapest_single_chains || []).map(chainName).join(', ');
+        stats.push(statBox(complete.length === 1 ? t.only : t.cheapest, winners));
+        stats.push(statBox(t.total, shekels(data.cheapest_single_total)));
+        const saving = data.single_chain_absolute_saving;
+        if (saving !== null && saving > 0) {
+          const priciest = complete[complete.length - 1];
+          stats.push(statBox(
+            t.save,
+            `${shekels(saving)} (${Number(data.single_chain_percent_saving).toFixed(1)}%)`,
+            `${t.vs} ${chainName(priciest.chain)}`,
+          ));
+        }
+      } else {
+        stats.push(statBox(t.none, '—'));
+      }
+      stats.push(statBox(t.complete, `${complete.length} ${t.of} ${totals.length}`));
+
+      const maxTotal = Math.max(0.01, ...complete.map((row) => row.total));
+      const bars = complete.map((row) => {
+        const extra = row.extra_cost_vs_cheapest || 0;
+        const cheapest = extra === 0;
+        const badge = cheapest
+          ? ` <span class="ms-1 rounded px-1 text-[10px] font-semibold bg-emerald-500/15 text-emerald-300">${escapeHtml(t.badge)}</span>`
+          : '';
+        const bar = `<div class="h-3 rounded-sm bg-slate-800/60"><div class="h-3 rounded-sm ${cheapest ? 'bg-emerald-400' : 'bg-slate-500'}" style="width:${(100 * row.total) / maxTotal}%"></div></div>`;
+        return `<div class="text-slate-300 truncate">${escapeHtml(chainName(row.chain))}${badge}</div>
+          <div>${bar}</div>
+          <div class="text-end tabular-nums text-slate-200">${shekels(row.total)}</div>
+          <div class="text-end tabular-nums text-slate-400">${extra === 0 ? '' : '+' + shekels(extra)}</div>`;
+      }).join('');
+      const missing = partial.map((row) => `<div class="text-slate-500 truncate">${escapeHtml(chainName(row.chain))}</div>
+          <div class="h-3 rounded-sm border border-dashed border-slate-600"></div>
+          <div class="text-end text-slate-500 col-span-2">${row.priced_lines} ${t.of} ${lines} ${t.missing}</div>`).join('');
+
+      const spreadNote = complete.length > 1 && data.single_chain_absolute_saving !== null
+        ? `<div class="text-[11px] text-slate-400 mt-2">${escapeHtml(t.spread(
+            complete.length,
+            shekels(data.single_chain_absolute_saving),
+            Number(data.single_chain_percent_saving).toFixed(1),
+          ))}</div>`
+        : '';
+      box.className = 'basket-chart mt-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs';
+      box.dir = hebrew ? 'rtl' : 'ltr';
+      box.innerHTML = `
+        <div class="flex flex-wrap gap-2 mb-3">${stats.join('')}</div>
+        <div class="text-[11px] text-slate-400 mb-1.5">${escapeHtml(t.bars)}</div>
+        <div class="grid items-center gap-x-3 gap-y-1.5" style="grid-template-columns: minmax(110px, 170px) minmax(0, 1fr) auto auto;">
+          ${bars}${missing}
+        </div>${spreadNote}`;
+    }
+
     chatForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const message = messageInput.value.trim();
@@ -357,7 +464,13 @@ CHAT_UI_HTML = """<!DOCTYPE html>
 
       const contentBox = document.createElement('div');
       contentBox.className = 'prose prose-invert max-w-none';
+      // Hebrew answers read right to left; each paragraph and table follows
+      // its own text.
+      contentBox.dir = 'auto';
       assistantBubble.appendChild(contentBox);
+
+      const chartBox = document.createElement('div');
+      assistantBubble.appendChild(chartBox);
 
       const footerBox = document.createElement('div');
       footerBox.className = 'usage-footer mt-3 text-[11px] text-slate-400 flex items-center justify-between border-t border-slate-800/60 pt-2 hidden';
@@ -444,6 +557,9 @@ CHAT_UI_HTML = """<!DOCTYPE html>
               resultBox.className = 'tool-result-box text-slate-300';
               resultBox.innerHTML = `<div class="text-slate-500 mt-1">Returned:</div><pre class="bg-slate-900 p-1.5 rounded overflow-x-auto text-emerald-300">${escapeHtml(payload.result)}</pre>`;
             }
+          }
+          if (payload.tool_name === 'compare_basket_prices' && payload.data) {
+            renderBasketChart(chartBox, payload.data, isHebrewText(message));
           }
         } else if (type === 'text_delta') {
           accumulatedText += payload.delta;

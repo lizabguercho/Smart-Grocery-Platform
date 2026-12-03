@@ -1,6 +1,6 @@
 # Chat service question set
 
-`chat_questions_v1.jsonl` holds 126 synthetic user conversations for the chat
+`chat_questions_v2.jsonl` holds 126 synthetic user conversations for the chat
 service (`POST /chat/stream`). It serves two purposes:
 
 1. **Before/after comparison.** Run the same questions against the previous
@@ -24,7 +24,7 @@ real user logs.
  "expected_tools": ["find_products", "compare_basket_prices"],
  "forbidden_tools": [],
  "checks": ["completed", "response_language", "no_internals", "expected_skills_loaded",
-            "expected_tools_called", "has_two_tables", "no_zero_shekel",
+            "expected_tools_called", "has_table", "no_zero_shekel",
             "mentions_shekels", "mentions_percent"],
  "rubric": ["Cheapest one-store shop is named only among complete chains.", "..."],
  "change_tags": ["basket_all_chains", "basket_skill"], "notes": ""}
@@ -47,7 +47,7 @@ language, missing prices kept missing, and the rubric.
 
 | Category | Questions | What it probes |
 |---|---:|---|
-| `basket_custom` | 18 | Multi-product totals, two-table answer, complete vs partial chains |
+| `basket_custom` | 18 | Multi-product totals, product table, complete vs partial chains |
 | `basket_weekly` | 8 | Curated weekly basket: listing it, and pricing it |
 | `basket_edge` | 8 | Missing lines, duplicates, 20 and 31 lines, zero quantity, one named chain |
 | `single_product` | 11 | One branded product across chains, ₪ and % saving |
@@ -136,6 +136,16 @@ One row per question, version and repetition:
 A change helps when its tagged questions' pass rates go up while `control`
 stays flat. Watch tokens and latency alongside: the basket now lists up to
 eleven chains, so answers will be longer.
+
+## Versions
+
+- **v1:** basket answers had two tables, line prices per chain and totals per
+  chain (`has_two_tables`).
+- **v2:** the same 126 questions. The web chat draws basket totals as a chart,
+  so a basket answer has one product table (`has_table` replaces
+  `has_two_tables`), and the rubric lines about name columns and the totals
+  table describe the new layout. Pass rates for basket questions are not
+  comparable across the two versions on that check.
 
 ## Changing the set
 

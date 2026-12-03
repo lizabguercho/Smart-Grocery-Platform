@@ -11,9 +11,9 @@ lives on it rather than being passed around as loose arguments.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import pydantic
 from pydantic_ai.messages import ModelMessage
@@ -61,6 +61,24 @@ class ToolCallEvent(pydantic.BaseModel):
     arguments: str
 
 
+# Tools whose results the chat page draws as a chart.
+CHARTED_TOOLS = frozenset({"compare_basket_prices"})
+
+
+def chart_data(tool_name: str | None, content: object) -> dict[str, Any] | None:
+    """A charted tool's result as JSON-ready data; None for every other result.
+
+    A retry or error reaches here as text, not as the tool's dataclass, so
+    it gets no data and the page draws nothing.
+    """
+
+    if tool_name not in CHARTED_TOOLS or not is_dataclass(content):
+        return None
+    if isinstance(content, type):
+        return None
+    return asdict(content)
+
+
 class ToolResultEvent(pydantic.BaseModel):
     """A tool returned, and this is what the model will see."""
 
@@ -68,6 +86,9 @@ class ToolResultEvent(pydantic.BaseModel):
     tool_call_id: str
     tool_name: str
     result: str
+    # The result as JSON, for tools the chat page draws (CHARTED_TOOLS): the
+    # page charts the numbers itself instead of parsing the model's table.
+    data: dict[str, Any] | None = None
 
 
 class UsageEvent(pydantic.BaseModel):
@@ -193,7 +214,11 @@ class StreamingState:
         )
 
     def record_tool_result(
-        self, tool_call_id: str, tool_name: str, result: str
+        self,
+        tool_call_id: str,
+        tool_name: str,
+        result: str,
+        data: dict[str, Any] | None = None,
     ) -> ToolResultEvent:
         """Attach a result to a recorded call and return the event for it."""
 
@@ -210,6 +235,7 @@ class StreamingState:
             tool_call_id=tool_call_id,
             tool_name=tool_name,
             result=result,
+            data=data,
         )
 
     def record_model_request(

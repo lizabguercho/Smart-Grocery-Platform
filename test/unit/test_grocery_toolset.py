@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -15,6 +16,7 @@ from src.agent_platform.grocery.grocery_toolset import (
     build_search_patterns,
     iter_search_patterns,
     localize_search_terms,
+    search_rank_patterns,
 )
 from src.agent_platform.grocery.records import NO_CLASSIFICATION_DATA_NOTE
 from test.unit.conftest import FakeGroceryDatabase, StubRunContext
@@ -64,24 +66,52 @@ def call(toolset, name: str, database: FakeGroceryDatabase, **kwargs):
 
 
 def test_build_search_patterns_broadens_pack_size_phrasing() -> None:
-    patterns = build_search_patterns("ביצים 12 יחידות")
+    sets = build_search_patterns("ביצים 12 יחידות")
 
-    assert patterns[0] == "%ביצים 12 יחידות%"
-    assert "%ביצים%12%יחידות%" in patterns
-    assert "%ביצים%12%" in patterns
+    assert sets[0] == ["%ביצים 12 יחידות%"]
+    assert ["%ביצים%", "%12%", "%יחידות%"] in sets
+    assert ["%ביצים%", "%12%"] in sets
+    assert sets[-1] == ["%ביצים%"]
+
+
+def test_build_search_patterns_match_words_in_any_order() -> None:
+    # The catalogue writes "פסטה ספגטי מס 8 500 גרם-אסם": brand after size.
+    sets = build_search_patterns("ספגטי אסם 500")
+
+    assert ["%ספגטי%", "%אסם%", "%500%"] in sets
+
+
+def test_build_search_patterns_never_search_sizes_alone() -> None:
+    # "3%" alone matched bin bags and diapers before the Hebrew variant ran.
+    assert build_search_patterns("milk 3% 1L") == [
+        ["%milk 3% 1L%"],
+        ["%milk%", "%3%%", "%1L%"],
+    ]
+
+
+def test_build_search_patterns_drop_latin_words_then_sizes() -> None:
+    sets = build_search_patterns("Barilla ספגטי 500")
+
+    assert ["%ספגטי%", "%500%"] in sets
+    assert sets[-1] == ["%ספגטי%"]
 
 
 def test_localize_search_terms_translates_common_english_grocery_words() -> None:
     variants = localize_search_terms("milk 3% 1L")
 
-    assert "milk 3% 1L" in variants
-    assert any("חלב" in variant and "ל" in variant for variant in variants)
+    assert variants == ["milk 3% 1L", "חלב 3% 1 ל"]
+
+
+def test_localize_search_terms_translates_brands_and_units_in_mixed_queries() -> None:
+    assert localize_search_terms("Osem spaghetti")[-1] == "אסם ספגטי"
+    assert localize_search_terms("חלב 3% 1L")[-1] == "חלב 3% 1 ל"
+    assert localize_search_terms("Bamba 80g")[-1] == "במבה 80"
 
 
 def test_iter_search_patterns_includes_hebrew_alias_for_thai_rice() -> None:
-    patterns = iter_search_patterns("Thai rice 1kg")
+    sets = iter_search_patterns("Thai rice 1kg")
 
-    assert any("אורז" in pattern and "תאילנדי" in pattern for pattern in patterns)
+    assert ["%אורז%", "%תאילנדי%", "%1%", "%ק%"] in sets
 
 
 @pytest.mark.anyio
@@ -89,9 +119,9 @@ async def test_find_products_localizes_english_milk_query(toolset) -> None:
     class SelectiveDatabase(FakeGroceryDatabase):
         async def fetch_all(self, sql: str, params: tuple = ()) -> list[tuple]:
             self.executed.append((sql, tuple(params)))
-            pattern = params[0] if params else ""
-            if "חלב" in pattern:
-                return [(7290004131074, "חלב בקרטון 3% שומן 1 ל", "תנובה", True)]
+            patterns = params[0] if params else []
+            if "%חלב%" in patterns:
+                return [(7290004131074, "חלב בקרטון 3% שומן 1 ל", "תנובה", True, 11)]
             return []
 
     database = SelectiveDatabase()
@@ -101,13 +131,13 @@ async def test_find_products_localizes_english_milk_query(toolset) -> None:
 
     assert result.match_count == 1
     assert result.matches[0].item_code == 7290004131074
-    assert any("חלב" in params[0] for _, params in database.executed)
+    assert any("%חלב%" in params[0] for _, params in database.executed)
 
 
 @pytest.mark.anyio
 async def test_find_products_searches_with_a_wildcard_pattern(toolset) -> None:
     database = FakeGroceryDatabase(
-        rows={FIND_PRODUCTS: [(7290001, "חלב 3%", "תנובה", True)]}
+        rows={FIND_PRODUCTS: [(7290001, "חלב 3%", "תנובה", True, 9)]}
     )
 
     result = await call(toolset, "find_products", database, name_query="חלב")
@@ -115,21 +145,22 @@ async def test_find_products_searches_with_a_wildcard_pattern(toolset) -> None:
     assert result.match_count == 1
     assert result.matches[0].item_code == 7290001
     assert result.matches[0].is_comparable is True
-    assert database.params_for(FIND_PRODUCTS)[0] == "%חלב%"
+    assert result.matches[0].chain_count == 9
+    assert database.params_for(FIND_PRODUCTS)[0] == ["%חלב%"]
 
 
 @pytest.mark.anyio
 async def test_find_products_retries_with_broader_pattern_when_phrase_misses(
     toolset,
 ) -> None:
-    """Exact 'ביצים 12 יחידות' misses; '%ביצים%12%' should still hit."""
+    """Exact 'ביצים 12 יחידות' misses; the words without 'יחידות' still hit."""
 
     class SelectiveDatabase(FakeGroceryDatabase):
         async def fetch_all(self, sql: str, params: tuple = ()) -> list[tuple]:
             self.executed.append((sql, tuple(params)))
-            pattern = params[0] if params else ""
-            if pattern == "%ביצים%12%":
-                return [(7290001201848, "ביצים אורגני 12 M", "כללי", True)]
+            patterns = params[0] if params else []
+            if patterns == ["%ביצים%", "%12%"]:
+                return [(7290001201848, "ביצים אורגני 12 M", "כללי", True, 4)]
             return []
 
     database = SelectiveDatabase()
@@ -139,7 +170,46 @@ async def test_find_products_retries_with_broader_pattern_when_phrase_misses(
 
     assert result.match_count == 1
     assert result.matches[0].item_name == "ביצים אורגני 12 M"
-    assert any(params[0] == "%ביצים%12%" for _, params in database.executed)
+    assert any(params[0] == ["%ביצים%", "%12%"] for _, params in database.executed)
+
+
+@pytest.mark.anyio
+async def test_find_products_ranks_by_the_searched_word(toolset) -> None:
+    database = FakeGroceryDatabase(rows={FIND_PRODUCTS: []})
+
+    await call(toolset, "find_products", database, name_query="חלב 3%")
+
+    patterns, starts, alone, _limit = database.params_for(FIND_PRODUCTS)
+    assert patterns == ["%חלב 3%%"]
+    assert (starts, alone) == search_rank_patterns(patterns)
+
+
+@pytest.mark.parametrize(
+    ("name", "starts", "alone"),
+    [
+        ("חלב תנובה 3% 1 ליטר", True, True),
+        ("חלב1%קרט 2ל", True, True),
+        ("שוקולד חלב", False, True),
+        ("ריבת חלב 370 גר", False, True),
+        ("חלבה שקיל", False, False),
+        ("סחלב פלנפוסיס", False, False),
+        ("עוגת חמאה חלבי", False, False),
+    ],
+)
+def test_search_rank_patterns_tell_a_whole_word_from_part_of_one(
+    name: str, starts: bool, alone: bool
+) -> None:
+    # PostgreSQL's ~* uses these regexes; Python's re reads them the same way.
+    start_regex, word_regex = search_rank_patterns(["%חלב%"])
+
+    assert bool(re.search(start_regex, name, re.IGNORECASE)) is starts
+    assert bool(re.search(word_regex, name, re.IGNORECASE)) is alone
+
+
+def test_search_rank_patterns_use_the_first_hebrew_word() -> None:
+    start_regex, _ = search_rank_patterns(["%Tnuva%", "%חלב%", "%3%%"])
+
+    assert start_regex.startswith("^חלב")
 
 
 @pytest.mark.anyio
@@ -148,7 +218,7 @@ async def test_find_products_trims_the_search_term(toolset) -> None:
 
     await call(toolset, "find_products", database, name_query="  milk  ")
 
-    assert database.params_for(FIND_PRODUCTS)[0] == "%milk%"
+    assert database.params_for(FIND_PRODUCTS)[0] == ["%milk%"]
 
 
 @pytest.mark.anyio
@@ -157,7 +227,7 @@ async def test_find_products_caps_the_limit(toolset) -> None:
 
     await call(toolset, "find_products", database, name_query="milk", limit=10_000)
 
-    assert database.params_for(FIND_PRODUCTS)[1] == MAX_SEARCH_LIMIT
+    assert database.params_for(FIND_PRODUCTS)[-1] == MAX_SEARCH_LIMIT
 
 
 @pytest.mark.anyio
@@ -527,7 +597,13 @@ async def test_compare_basket_prices_totals_single_chain_and_mixed_store(
     assert result.mixed_store_total == pytest.approx(21.30)
     assert result.mixed_vs_cheapest_single_absolute_saving == pytest.approx(0.0)
     assert result.lines[0].item_name_en is None
+    milk, bread = result.lines
+    assert milk.most_expensive_chains == ["Victory"]
+    assert milk.most_expensive_line_total == pytest.approx(15.80)
+    assert bread.most_expensive_chains == ["Shufersal", "Victory"]
+    assert bread.most_expensive_line_total == pytest.approx(8.00)
     assert result.chains_compared == ["Rami Levy", "Shufersal", "Victory"]
+    assert result.complete_chain_count == 3
     assert database.params_for(COMPARE_BASKET)[0] == [101, 202]
 
 

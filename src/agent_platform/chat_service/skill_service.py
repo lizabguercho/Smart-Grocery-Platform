@@ -58,6 +58,7 @@ from src.agent_platform.chat_service.streaming import (
     ErrorEvent,
     StreamEvent,
     StreamingState,
+    chart_data,
 )
 from src.agent_platform.errors import (
     ChatServiceError,
@@ -290,6 +291,7 @@ class SkillService(ChatService):
                     tool_call_id=part.tool_call_id,
                     tool_name=part.tool_name or "",
                     result=str(part.content),
+                    data=chart_data(part.tool_name, part.content),
                 )
             case AgentRunResultEvent():
                 return None
