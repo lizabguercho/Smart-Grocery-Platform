@@ -144,3 +144,65 @@ class DatabaseOverview:
     chains: list[str]
     available_categories: list[str]
     note: str
+
+
+@dataclass(frozen=True)
+class BasketLineComparison:
+    """One basket line with unit prices and quantity-adjusted line totals."""
+
+    item_code: int
+    item_name: str | None
+    item_name_en: str | None
+    quantity: float
+    unit_prices: list[ChainPrice]
+    line_totals: list[ChainPrice]
+    cheapest_chains: list[str]
+    cheapest_line_total: float | None
+
+
+@dataclass(frozen=True)
+class ChainBasketTotal:
+    """Single-chain basket total, with gaps called out."""
+
+    chain: str
+    total: float | None
+    priced_lines: int
+    missing_item_codes: list[int]
+    is_complete: bool
+    extra_cost_vs_cheapest: float | None = None
+
+
+@dataclass(frozen=True)
+class BasketComparison:
+    """Cross-chain totals for a multi-product basket.
+
+    `chains_compared` lists every chain that prices at least one basket line,
+    in the same order as `single_chain_totals` (complete chains cheapest
+    first, then partial chains by how many lines they price). Chains pricing
+    none of the lines are left out of the result entirely.
+
+    `single_chain_totals` assume buying every priced line at one supermarket.
+    `mixed_store_total` picks the cheapest available chain per line.
+    Lines absent from `price_comparison` are listed in `missing_item_codes`
+    and never enter either total.
+
+    `single_chain_absolute_saving` / `single_chain_percent_saving` are the
+    total savings of the cheapest complete one-store shop versus the most
+    expensive complete one-store shop.
+    """
+
+    requested_lines: int
+    compared_lines: int
+    missing_item_codes: list[int]
+    lines: list[BasketLineComparison]
+    single_chain_totals: list[ChainBasketTotal]
+    cheapest_single_chains: list[str]
+    cheapest_single_total: float | None
+    most_expensive_single_total: float | None
+    single_chain_absolute_saving: float | None
+    single_chain_percent_saving: float | None
+    mixed_store_total: float | None
+    mixed_vs_cheapest_single_absolute_saving: float | None = None
+    mixed_vs_cheapest_single_percent_saving: float | None = None
+    chains_compared: list[str] = field(default_factory=list)
+    note: str = ""

@@ -39,3 +39,6 @@ deploy/home-server/*.csv
 deploy/home-server/*.log
 deploy/home-server/refresh.lock
 deploy/home-server/bad-image.txt
+
+# Chat evaluation results (large, regenerated per run)
+data/evaluation/chat_results/

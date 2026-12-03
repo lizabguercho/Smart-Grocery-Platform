@@ -6,6 +6,8 @@ network. The fake database answers the one tool the model is allowed to call.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from pydantic_ai.models.test import TestModel
 
@@ -31,8 +33,9 @@ from src.agent_platform.chat_service.streaming import (
 from src.agent_platform.config import default_skills_directory
 from src.agent_platform.errors import ErrorCode, RateLimitExceededError
 from src.agent_platform.grocery.deps import AgentDeps
+from src.agent_platform.instruction import UNSUPPORTED_LANGUAGE_REPLY
 from src.agent_platform.rate_limit import RateLimiter
-from test.unit.conftest import FakeGroceryDatabase
+from test.unit.conftest import FakeGroceryDatabase, skill_then_tool_model
 
 CHEAPEST_SUMMARY = "considered"
 ANSWER = "Rami Levy wins most often."
@@ -48,7 +51,7 @@ def make_service(
     database: FakeGroceryDatabase,
     conversations: InMemoryConversationStore | None = None,
     rate_limiter: RateLimiter | None = None,
-    model: TestModel | None = None,
+    model: Any = None,
 ) -> SkillService:
     return SkillService(
         conversations=conversations or InMemoryConversationStore(),
@@ -64,7 +67,7 @@ def make_service(
         history_budget=HistoryBudget(max_messages=50, max_characters=50_000),
         skills_directory=default_skills_directory(),
         model=model
-        or TestModel(call_tools=["cheapest_chain_summary"], custom_output_text=ANSWER),
+        or skill_then_tool_model("chain-competitiveness", "cheapest_chain_summary", ANSWER),
     )
 
 
@@ -113,9 +116,11 @@ async def test_tool_calls_and_results_are_streamed(database) -> None:
 
     calls = [event for event in events if isinstance(event, ToolCallEvent)]
     results = [event for event in events if isinstance(event, ToolResultEvent)]
-    assert [call.tool_name for call in calls] == ["cheapest_chain_summary"]
-    assert len(results) == 1
-    assert calls[0].tool_call_id == results[0].tool_call_id
+    assert [call.tool_name for call in calls] == ["load_skill", "cheapest_chain_summary"]
+    assert len(results) == 2
+    assert [call.tool_call_id for call in calls] == [
+        result.tool_call_id for result in results
+    ]
 
 
 @pytest.mark.anyio
@@ -217,7 +222,7 @@ async def test_respond_returns_the_drained_stream(database) -> None:
 
     assert output.status is AgentStatus.COMPLETED
     assert output.text == ANSWER
-    assert output.tool_calls == ["cheapest_chain_summary"]
+    assert output.tool_calls == ["load_skill", "cheapest_chain_summary"]
     assert output.conversation_id
 
 
@@ -240,7 +245,7 @@ async def test_a_bad_tool_argument_is_retried_rather_than_crashing(
 ) -> None:
     """A missing product is handed back to the model as a retry.
 
-    `TestModel` always sends the same arguments, so it cannot recover and the
+    The fake model always sends the same arguments, so it cannot recover and the
     retry budget is exhausted. What matters is that the run still ends with a
     typed terminal error rather than an unhandled crash.
     """
@@ -248,8 +253,12 @@ async def test_a_bad_tool_argument_is_retried_rather_than_crashing(
     empty = FakeGroceryDatabase(rows={})
     service = make_service(
         empty,
-        model=TestModel(
-            call_tools=["compare_product_prices"], custom_output_text=ANSWER
+        model=skill_then_tool_model(
+            "price-comparison",
+            "compare_product_prices",
+            ANSWER,
+            tool_args={"item_code": 7290000000001},
+            keep_calling=True,
         ),
     )
 
@@ -261,7 +270,64 @@ async def test_a_bad_tool_argument_is_retried_rather_than_crashing(
 
 def test_the_service_exposes_its_skills(database) -> None:
     assert set(make_service(database).skills_toolset.skills) == {
+        "basket-comparison",
         "grocery-database",
         "price-comparison",
         "chain-competitiveness",
     }
+
+
+@pytest.mark.anyio
+async def test_another_language_gets_the_fixed_reply_without_the_model(database) -> None:
+    store = InMemoryConversationStore()
+    model = TestModel(call_tools=["cheapest_chain_summary"], custom_output_text=ANSWER)
+    service = make_service(database, conversations=store, model=model)
+    # TestModel records its requests, so it shows the model was never called.
+
+    events = await collect(service, ChatInput(message="¿Dónde está más barata la leche?"))
+
+    assert isinstance(events[-1], CompletedEvent)
+    assert events[-1].text == UNSUPPORTED_LANGUAGE_REPLY
+    assert not any(isinstance(event, ToolCallEvent) for event in events)
+    assert model.last_model_request_parameters is None
+    history = await store.history(events[0].conversation_id)
+    assert len(history) == 2
+
+
+@pytest.mark.anyio
+async def test_english_after_another_language_reaches_the_model(database) -> None:
+    service = make_service(database)
+    first = await collect(service, ChatInput(message="Où le lait est-il le moins cher ?"))
+
+    events = await collect(
+        service,
+        ChatInput(message="Sorry. Where is milk cheapest?", conversation_id=first[0].conversation_id),
+    )
+
+    assert events[-1].text == ANSWER
+
+
+
+@pytest.mark.anyio
+async def test_a_data_tool_called_before_its_skill_is_refused(database) -> None:
+    """TestModel never loads a skill, so the tool returns a retry and never runs."""
+
+    service = make_service(
+        database,
+        model=TestModel(call_tools=["cheapest_chain_summary"], custom_output_text=ANSWER),
+    )
+
+    events = await collect(service, ChatInput(message="Which chain is cheapest?"))
+
+    results = [event for event in events if isinstance(event, ToolResultEvent)]
+    assert results and all("load_skill" in event.result for event in results)
+    assert not database.executed
+
+
+@pytest.mark.anyio
+async def test_a_data_tool_runs_after_its_skill_is_loaded(database) -> None:
+    events = await collect(make_service(database), ChatInput(message="Which chain is cheapest?"))
+
+    calls = [event.tool_name for event in events if isinstance(event, ToolCallEvent)]
+    assert calls == ["load_skill", "cheapest_chain_summary"]
+    assert events[-1].text == ANSWER

@@ -57,6 +57,9 @@ CHAT_UI_HTML = """<!DOCTYPE html>
       </div>
     </div>
     <div class="flex items-center space-x-2 sm:space-x-3 text-xs">
+      <button id="btn-toggle-logs" type="button" aria-pressed="false" title="Show or hide debug logs (tools, tokens, thread)" class="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1">
+        <span id="toggle-logs-label">Show logs</span>
+      </button>
       <button id="btn-new-chat" class="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center space-x-1">
         <span>↺</span>
         <span class="hidden sm:inline">New Thread</span>
@@ -108,13 +111,13 @@ CHAT_UI_HTML = """<!DOCTYPE html>
 
     </div>
 
-    <!-- Active Conversation Badge -->
-    <div id="thread-badge" class="flex-none hidden py-1.5 px-2 text-xs text-slate-400 flex items-center justify-between border-t border-slate-800/50">
+    <!-- Debug logs (tools / tokens / thread); toggled from header or ?logs=1 -->
+    <div id="thread-badge" class="flex-none hidden py-1.5 px-2 text-xs text-slate-400 items-center justify-between border-t border-slate-800/50">
       <div class="flex items-center space-x-1.5 truncate">
         <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
         <span class="truncate">Thread: <span id="conversation-id-label" class="font-mono text-slate-300"></span></span>
       </div>
-      <button id="btn-inspect-context" class="text-slate-400 hover:text-slate-200 underline text-xs">Inspect context</button>
+      <button id="btn-inspect-context" type="button" class="text-slate-400 hover:text-slate-200 underline text-xs">Inspect context</button>
     </div>
 
     <!-- Input Form -->
@@ -149,8 +152,11 @@ CHAT_UI_HTML = """<!DOCTYPE html>
   </main>
 
   <script>
+    const LOGS_STORAGE_KEY = 'sgp.chat.showLogs';
+
     let currentConversationId = null;
     let isStreaming = false;
+    let showLogs = false;
 
     const messagesContainer = document.getElementById('messages-container');
     const emptyState = document.getElementById('empty-state');
@@ -158,10 +164,74 @@ CHAT_UI_HTML = """<!DOCTYPE html>
     const messageInput = document.getElementById('message-input');
     const sendButton = document.getElementById('send-button');
     const sendBtnText = document.getElementById('send-btn-text');
+    const btnNewChat = document.getElementById('btn-new-chat');
+    const btnToggleLogs = document.getElementById('btn-toggle-logs');
+    const toggleLogsLabel = document.getElementById('toggle-logs-label');
     const threadBadge = document.getElementById('thread-badge');
     const conversationIdLabel = document.getElementById('conversation-id-label');
-    const btnNewChat = document.getElementById('btn-new-chat');
     const btnInspectContext = document.getElementById('btn-inspect-context');
+
+    function readLogsFlag() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('logs')) {
+        const value = params.get('logs');
+        return value === '1' || value === 'true' || value === 'yes';
+      }
+      try {
+        return localStorage.getItem(LOGS_STORAGE_KEY) === '1';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function persistLogsFlag(enabled) {
+      try {
+        localStorage.setItem(LOGS_STORAGE_KEY, enabled ? '1' : '0');
+      } catch (_) {
+        // Ignore private-mode storage failures.
+      }
+      const url = new URL(window.location.href);
+      if (enabled) {
+        url.searchParams.set('logs', '1');
+      } else {
+        url.searchParams.delete('logs');
+      }
+      window.history.replaceState({}, '', url);
+    }
+
+    function applyLogsVisibility() {
+      document.querySelectorAll('.tools-container').forEach((el) => {
+        el.classList.toggle('hidden', !showLogs);
+      });
+      document.querySelectorAll('.usage-footer').forEach((el) => {
+        const hasContent = el.dataset.hasContent === '1';
+        el.classList.toggle('hidden', !(showLogs && hasContent));
+      });
+      if (currentConversationId && showLogs) {
+        conversationIdLabel.innerText = currentConversationId.slice(0, 8) + '...';
+        threadBadge.classList.remove('hidden');
+        threadBadge.classList.add('flex');
+      } else {
+        threadBadge.classList.add('hidden');
+        threadBadge.classList.remove('flex');
+      }
+      toggleLogsLabel.innerText = showLogs ? 'Hide logs' : 'Show logs';
+      btnToggleLogs.setAttribute('aria-pressed', showLogs ? 'true' : 'false');
+    }
+
+    showLogs = readLogsFlag();
+    applyLogsVisibility();
+
+    btnToggleLogs.addEventListener('click', () => {
+      showLogs = !showLogs;
+      persistLogsFlag(showLogs);
+      applyLogsVisibility();
+    });
+
+    btnInspectContext.addEventListener('click', () => {
+      if (!currentConversationId) return;
+      window.open(`/conversations/${currentConversationId}/context`, '_blank');
+    });
 
     // Auto-grow textarea
     messageInput.addEventListener('input', () => {
@@ -191,15 +261,9 @@ CHAT_UI_HTML = """<!DOCTYPE html>
       messagesContainer.innerHTML = '';
       messagesContainer.appendChild(emptyState);
       emptyState.style.display = 'flex';
-      threadBadge.classList.add('hidden');
       messageInput.value = '';
+      applyLogsVisibility();
       messageInput.focus();
-    });
-
-    // Inspect stored wire messages
-    btnInspectContext.addEventListener('click', async () => {
-      if (!currentConversationId) return;
-      window.open(`/conversations/${currentConversationId}/context`, '_blank');
     });
 
     function setStreamingState(streaming) {
@@ -249,15 +313,17 @@ CHAT_UI_HTML = """<!DOCTYPE html>
           <span class="w-2 h-2 rounded-full bg-amber-400 pulse-dot"></span>
           <span class="font-semibold text-amber-300">Tool: ${toolName}</span>
         </div>
-        <span class="text-[10px] text-slate-500 toggle-label">▼ details</span>
+        <span class="text-[10px] text-slate-500 toggle-label">▶ details</span>
       `;
 
       const body = document.createElement('div');
-      body.className = 'mt-2 space-y-1 text-[11px] border-t border-slate-800/80 pt-2';
+      body.className = 'mt-2 space-y-1 text-[11px] border-t border-slate-800/80 pt-2 hidden';
       body.innerHTML = `<div class="text-slate-500">Arguments:</div><pre class="bg-slate-900 p-1.5 rounded overflow-x-auto text-amber-200">${escapeHtml(args)}</pre><div class="tool-result-box text-slate-400 italic">Executing query...</div>`;
 
       titleRow.addEventListener('click', () => {
-        body.classList.toggle('hidden');
+        const collapsed = body.classList.toggle('hidden');
+        const label = titleRow.querySelector('.toggle-label');
+        if (label) label.innerText = collapsed ? '▶ details' : '▼ details';
       });
 
       card.appendChild(titleRow);
@@ -284,9 +350,9 @@ CHAT_UI_HTML = """<!DOCTYPE html>
       const { bubble: assistantBubble, wrapper: assistantWrapper } = createMessageBubble('assistant');
       setStreamingState(true);
 
-      // Tool call tracking element
+      // Debug logs: tool traces + usage footer (hidden unless Show logs / ?logs=1)
       const toolsContainer = document.createElement('div');
-      toolsContainer.className = 'space-y-2 mb-2';
+      toolsContainer.className = 'tools-container space-y-2 mb-2' + (showLogs ? '' : ' hidden');
       assistantBubble.appendChild(toolsContainer);
 
       const contentBox = document.createElement('div');
@@ -294,7 +360,8 @@ CHAT_UI_HTML = """<!DOCTYPE html>
       assistantBubble.appendChild(contentBox);
 
       const footerBox = document.createElement('div');
-      footerBox.className = 'mt-3 text-[11px] text-slate-400 flex items-center justify-between border-t border-slate-800/60 pt-2 hidden';
+      footerBox.className = 'usage-footer mt-3 text-[11px] text-slate-400 flex items-center justify-between border-t border-slate-800/60 pt-2 hidden';
+      footerBox.dataset.hasContent = '0';
       assistantBubble.appendChild(footerBox);
 
       let accumulatedText = '';
@@ -357,8 +424,7 @@ CHAT_UI_HTML = """<!DOCTYPE html>
         if (type === 'status') {
           if (payload.conversation_id) {
             currentConversationId = payload.conversation_id;
-            conversationIdLabel.innerText = currentConversationId.slice(0, 8) + '...';
-            threadBadge.classList.remove('hidden');
+            applyLogsVisibility();
           }
         } else if (type === 'tool_call') {
           const card = createToolCallCard(payload.tool_name, payload.arguments);
@@ -384,15 +450,19 @@ CHAT_UI_HTML = """<!DOCTYPE html>
           contentBox.innerHTML = marked.parse(accumulatedText);
           messagesContainer.scrollTop = messagesContainer.scrollHeight;
         } else if (type === 'usage') {
-          footerBox.classList.remove('hidden');
+          footerBox.dataset.hasContent = '1';
           footerBox.innerHTML = `
             <span>Tokens: ${payload.total_tokens.toLocaleString()} (${payload.input_tokens} in / ${payload.output_tokens} out)</span>
             <span>Requests: ${payload.requests} · Tool calls: ${payload.tool_calls}</span>
           `;
+          footerBox.classList.toggle('hidden', !showLogs);
         } else if (type === 'error') {
           renderErrorBox(assistantBubble, payload.error?.message || 'Run error occurred', payload.error?.code);
         } else if (type === 'completed') {
-          if (payload.text && !accumulatedText) {
+          // Prefer the completed payload: it is the authoritative full answer
+          // after streaming, so a dropped first delta cannot leave a truncated UI.
+          if (payload.text) {
+            accumulatedText = payload.text;
             contentBox.innerHTML = marked.parse(payload.text);
           }
         }

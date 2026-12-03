@@ -183,14 +183,18 @@ what order, and which caveats to state. The model loads one on demand.
 | `grocery-database` | Schema, trustworthy tables, data limitations (ships `REFERENCE.md`) |
 | `price-comparison` | One named product: resolve the name to a barcode, then compare |
 | `chain-competitiveness` | Chain-wide or category-wide questions, ties and availability bias |
+| `basket-comparison` | Multi-product basket totals and the curated weekly basket; two-table answer format |
 
-**Tools do the work.** Five read-only SQL tools, each running one named
-statement from `grocery/queries.py`:
+**Tools do the work.** Seven read-only tools. Six run one named statement
+from `grocery/queries.py`; `get_typical_weekly_basket` returns the curated
+basket from `grocery/typical_basket.py` without touching the database:
 
 | Tool | Answers |
 |---|---|
 | `find_products` | The `item_code` for a product name (names are in Hebrew) |
 | `compare_product_prices` | Each chain's price for one barcode, and the saving |
+| `get_typical_weekly_basket` | Curated illustrative Israeli weekly basket lines and quantities |
+| `compare_basket_prices` | Single-chain and mixed-store totals for a multi-product basket, at every chain |
 | `cheapest_chain_summary` | How often each chain is cheapest, ties separated |
 | `category_price_summary` | Chain competitiveness within a category |
 | `database_overview` | Row counts and available categories |
@@ -255,8 +259,15 @@ Prices are per-chain medians across that chain's stores, not shelf prices at a
 branch, and the analytical layer is a snapshot rather than a time series, so
 questions about price changes over time cannot be answered.
 
-Only products sharing an exact barcode across at least two chains are
-comparable: 14,816 products, of which 6,435 are stocked by all three chains.
+Only products sharing an exact barcode across at least two of the eleven
+chains are comparable; `database_overview` reports the current counts.
+
+Basket totals are only as complete as the chains' catalogues. Most chains
+carry part of any given basket, so `compare_basket_prices` reports each chain
+as complete or partial and ranks one-store shops among complete chains only.
+Totals are computed in `grocery/basket.py` from `grocery.chain_prices`, and
+every result is checked against its invariants in
+`grocery/basket_validation.py` before it reaches the model.
 
 Conversations are held in memory and lost on restart. The service depends on
 the `ConversationStore` protocol, so a Postgres-backed store can replace
@@ -283,8 +294,11 @@ src/agent_platform/
 ├── grocery/
 │   ├── queries.py         every SQL statement, as a named constant
 │   ├── database.py        read-only async connection pool
-│   ├── grocery_toolset.py the five tools
+│   ├── grocery_toolset.py the seven tools
 │   ├── records.py         dataclasses the tools return
+│   ├── basket.py          deterministic basket totals and savings
+│   ├── basket_validation.py invariant checks on every basket result
+│   ├── typical_basket.py  the curated Israeli weekly basket
 │   └── chains.py          chain identity across the analytical tables
 └── skills/                SKILL.md playbooks
 ```
@@ -298,3 +312,9 @@ uv run pytest test/unit
 Tests use `TestModel` instead of a provider and a fake database instead of a
 connection, so they need no API key, no network and no live database. The
 rate limiter is driven by a fake clock, so nothing sleeps.
+
+Answer quality is measured separately, against a live model and database, with
+the synthetic question set in
+[`data/evaluation/chat_questions/`](../data/evaluation/chat_questions/README.md):
+126 conversations, mostly English and Hebrew, with the skills, tools and checks each one
+expects, tagged by the change they exercise.

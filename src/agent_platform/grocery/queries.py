@@ -8,7 +8,8 @@ Prices are read per chain from `grocery.chain_prices` (one row per product and
 chain, every loaded chain). `price_comparison` holds one row per comparable
 product: `chain_count` and `cheapest_chain_ids` (every chain at the lowest
 price, so ties are explicit). Its `cheapest_chain` column is a display label
-and its three per-chain price columns are legacy; the tools use neither.
+and its three per-chain price columns (Shufersal, Rami Levy, Victory) are
+legacy; the tools use neither.
 """
 
 from __future__ import annotations
@@ -41,6 +42,24 @@ JOIN grocery.chain_prices AS cp
     ON cp.item_code = pc.item_code
 WHERE pc.item_code = %s
 ORDER BY cp.chain_id
+"""
+
+# One row per (basket barcode, chain that prices it). Barcodes outside
+# price_comparison return no rows, so the basket reports them as missing.
+COMPARE_BASKET_PRICES_SQL = """
+SELECT
+    pc.item_code,
+    p.item_name,
+    p.manufacture_name,
+    cp.chain_id,
+    cp.median_price
+FROM grocery.chain_prices AS cp
+JOIN grocery.price_comparison AS pc
+    ON pc.item_code = cp.item_code
+LEFT JOIN grocery.products AS p
+    ON p.item_code = pc.item_code
+WHERE pc.item_code = ANY(%s)
+ORDER BY pc.item_code, cp.chain_id
 """
 
 CHEAPEST_CHAIN_SUMMARY_SQL = """

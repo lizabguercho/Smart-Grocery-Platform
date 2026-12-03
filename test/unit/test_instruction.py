@@ -27,3 +27,11 @@ def test_instructions_contain_key_operating_principles() -> None:
     assert "Victory" in AGENT_INSTRUCTIONS
     # Must handle Hebrew product names
     assert "Hebrew" in AGENT_INSTRUCTIONS
+
+
+def test_the_other_language_reply_is_sent_by_code_not_the_prompt() -> None:
+    from src.agent_platform.instruction import UNSUPPORTED_LANGUAGE_REPLY
+
+    assert UNSUPPORTED_LANGUAGE_REPLY == "Please ask your question in English or Hebrew."
+    # In the prompt, the model also used it to refuse off-topic English questions.
+    assert UNSUPPORTED_LANGUAGE_REPLY not in AGENT_INSTRUCTIONS

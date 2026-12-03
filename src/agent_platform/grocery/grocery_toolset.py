@@ -7,12 +7,22 @@ what the tool answers and when to reach for it.
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
+from pydantic import BaseModel, Field
 from pydantic_ai import FunctionToolset, ModelRetry, RunContext
 
 from src.agent_platform.errors import DatabaseUnavailableError
 from src.agent_platform.grocery import queries
+from src.agent_platform.grocery.basket import (
+    build_basket_comparison,
+    group_basket_price_rows,
+    merge_basket_requests,
+)
+from src.agent_platform.grocery.basket_validation import (
+    ensure_basket_comparison_valid,
+)
 from src.agent_platform.grocery.chains import (
     CHAIN_COUNT,
     CHAIN_PROFILES,
@@ -25,6 +35,7 @@ from src.agent_platform.grocery.records import (
     MANY_CHAINS_THRESHOLD,
     NO_CLASSIFICATION_DATA_NOTE,
     PRICE_PRECISION,
+    BasketComparison,
     CategoryPriceRow,
     CategoryPriceSummary,
     ChainPrice,
@@ -36,14 +47,89 @@ from src.agent_platform.grocery.records import (
     ProductSearchResult,
     percent,
 )
+from src.agent_platform.grocery.typical_basket import (
+    TypicalWeeklyBasket,
+)
+from src.agent_platform.grocery.typical_basket import (
+    get_typical_weekly_basket as load_typical_weekly_basket,
+)
 
 DEFAULT_SEARCH_LIMIT = 10
 MAX_SEARCH_LIMIT = 50
 DEFAULT_CATEGORY_LIMIT = 20
 MIN_CHAINS_FOR_COMPARISON = 2
 MAX_CHAINS = CHAIN_COUNT
+MAX_BASKET_LINES = 30
 
 SEARCH_PATTERN_TEMPLATE = "%{term}%"
+# Pack/unit words vary in the catalogue (יח / יחי / יחידות / units), so exact
+# phrase search often misses real products. These tokens are dropped when
+# building a broader fallback pattern.
+SEARCH_FILLER_TOKENS = frozenset(
+    {
+        "יחידות",
+        "יחידה",
+        "יחי",
+        "יח",
+        "units",
+        "unit",
+        "pack",
+        "pcs",
+        "pc",
+        "liter",
+        "litre",
+        "liters",
+        "litres",
+        "kilogram",
+        "kilograms",
+        "kg",
+    }
+)
+# Remote catalogue names are Hebrew-only. When the model passes Latin product
+# words, expand them to common Hebrew grocery terms before ILIKE search.
+ENGLISH_PHRASE_ALIASES: tuple[tuple[str, str], ...] = (
+    ("thai rice", "אורז תאילנדי"),
+    ("cottage cheese", "קוטג"),
+)
+ENGLISH_WORD_ALIASES: tuple[tuple[str, str], ...] = (
+    ("milk", "חלב"),
+    ("eggs", "ביצים"),
+    ("egg", "ביצים"),
+    ("bread", "לחם"),
+    ("rice", "אורז"),
+    ("thai", "תאילנדי"),
+    ("yogurt", "יוגורט"),
+    ("yoghurt", "יוגורט"),
+    ("cheese", "גבינה"),
+    ("chicken", "עוף"),
+    ("tomatoes", "עגבניות"),
+    ("tomato", "עגבניה"),
+    ("cucumbers", "מלפפונים"),
+    ("cucumber", "מלפפון"),
+    ("bananas", "בננות"),
+    ("banana", "בננה"),
+    ("pasta", "פסטה"),
+    ("spaghetti", "ספגטי"),
+    ("tuna", "טונה"),
+    ("lentils", "עדשים"),
+    ("butter", "חמאה"),
+    ("water", "מים"),
+    ("oil", "שמן"),
+    ("sugar", "סוכר"),
+    ("flour", "קמח"),
+    ("coffee", "קפה"),
+    ("tea", "תה"),
+    ("salt", "מלח"),
+    ("chocolate", "שוקולד"),
+    ("organic", "אורגני"),
+)
+HEBREW_CHAR_RE = re.compile(r"[\u0590-\u05FF]")
+LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
+UNIT_NORMALIZERS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b(\d+(?:\.\d+)?)\s*l(?:iter|itre)?s?\b", re.IGNORECASE), r"\1 ל"),
+    (re.compile(r"\b(\d+(?:\.\d+)?)\s*kg\b", re.IGNORECASE), r"\1 ק"),
+    (re.compile(r"\b(\d+(?:\.\d+)?)\s*kilograms?\b", re.IGNORECASE), r"\1 ק"),
+)
 UNKNOWN_PRODUCT_MESSAGE = (
     "Item code {item_code} is not in grocery.price_comparison. Only products "
     "sold by at least two chains are comparable. Call find_products to get a "
@@ -52,12 +138,102 @@ UNKNOWN_PRODUCT_MESSAGE = (
 EMPTY_SEARCH_MESSAGE = (
     "name_query was empty. Pass the product name to search for, in Hebrew."
 )
+EMPTY_BASKET_MESSAGE = (
+    "items was empty. Pass at least one {item_code, quantity} after resolving "
+    "names with find_products."
+)
+INVALID_BASKET_QUANTITY_MESSAGE = (
+    "Each basket line needs item_code and a quantity greater than zero."
+)
+BASKET_TOO_LARGE_MESSAGE = (
+    f"Basket is limited to {MAX_BASKET_LINES} lines. Split the request or "
+    "remove duplicates."
+)
 OVERVIEW_UNAVAILABLE_MESSAGE = "The analytical layer returned no overview row."
 OVERVIEW_NOTE = (
     "Comparable products are those sold by at least two of the chains, matched "
     "on item_code (barcode). Prices are per-chain medians across that chain's "
     "stores, not a single store's shelf price."
 )
+
+
+class BasketItemInput(BaseModel):
+    """One basket line supplied by the model after barcode resolution."""
+
+    item_code: int
+    quantity: float = Field(default=1.0, gt=0)
+
+
+def build_search_patterns(term: str) -> list[str]:
+    """Return ILIKE patterns from specific to broader for one product query.
+
+    Catalogue names rarely match a user's exact phrase: pack size may use
+    different spacing or unit words. Trying a few patterns keeps search in
+    the tool instead of asking the model to invent barcodes.
+    """
+
+    patterns: list[str] = []
+
+    def add(pattern: str) -> None:
+        if pattern not in patterns:
+            patterns.append(pattern)
+
+    add(SEARCH_PATTERN_TEMPLATE.format(term=term))
+    tokens = term.split()
+    if len(tokens) > 1:
+        add("%" + "%".join(tokens) + "%")
+        significant = [
+            token
+            for token in tokens
+            if token.casefold() not in SEARCH_FILLER_TOKENS
+        ]
+        if significant and significant != tokens:
+            add("%" + "%".join(significant) + "%")
+    return patterns
+
+
+def _looks_latin_product_query(term: str) -> bool:
+    return bool(LATIN_CHAR_RE.search(term)) and not bool(HEBREW_CHAR_RE.search(term))
+
+
+def localize_search_terms(term: str) -> list[str]:
+    """Return search variants, adding Hebrew aliases for Latin-only queries."""
+
+    variants: list[str] = []
+
+    def add(candidate: str) -> None:
+        cleaned = " ".join(candidate.split()).strip()
+        if cleaned and cleaned not in variants:
+            variants.append(cleaned)
+
+    add(term)
+    if not _looks_latin_product_query(term):
+        return variants
+
+    localized = term
+    for pattern, replacement in UNIT_NORMALIZERS:
+        localized = pattern.sub(replacement, localized)
+    for english, hebrew in ENGLISH_PHRASE_ALIASES:
+        localized = re.sub(
+            rf"\b{re.escape(english)}\b", hebrew, localized, flags=re.IGNORECASE
+        )
+    for english, hebrew in ENGLISH_WORD_ALIASES:
+        localized = re.sub(
+            rf"\b{re.escape(english)}\b", hebrew, localized, flags=re.IGNORECASE
+        )
+    add(localized)
+    return variants
+
+
+def iter_search_patterns(term: str) -> list[str]:
+    """Flatten localized variants into deduplicated ILIKE patterns."""
+
+    patterns: list[str] = []
+    for variant in localize_search_terms(term):
+        for pattern in build_search_patterns(variant):
+            if pattern not in patterns:
+                patterns.append(pattern)
+    return patterns
 
 
 def _to_float(value: Decimal | float | None) -> float | None:
@@ -92,19 +268,25 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
         """Search products by name and get their item_code (barcode).
 
         Use this first whenever the user names a product instead of giving a
-        barcode. Product names are stored in Hebrew, so pass the Hebrew term
-        when the user writes in Hebrew. Results that are comparable across
-        chains are listed first.
+        barcode. Catalogue names are Hebrew. Prefer a Hebrew query; for English
+        queries the tool also tries common Hebrew grocery aliases (milk→חלב,
+        rice→אורז). Results that are comparable across chains are listed first.
+        When the user gives only a product type and size (no brand), keep
+        several comparable matches instead of assuming the first row.
         """
 
         term = name_query.strip()
         if not term:
             raise ModelRetry(EMPTY_SEARCH_MESSAGE)
         capped = max(1, min(limit, MAX_SEARCH_LIMIT))
-        rows = await ctx.deps.database.fetch_all(
-            queries.FIND_PRODUCTS_SQL,
-            (SEARCH_PATTERN_TEMPLATE.format(term=term), capped),
-        )
+        rows: list = []
+        for pattern in iter_search_patterns(term):
+            rows = await ctx.deps.database.fetch_all(
+                queries.FIND_PRODUCTS_SQL,
+                (pattern, capped),
+            )
+            if rows:
+                break
         matches = [
             ProductMatch(
                 item_code=row[0],
@@ -163,6 +345,61 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
             absolute_saving=saving,
             percent_saving=percent(saving, worst_price),
             available_chain_count=len(priced),
+        )
+
+    @toolset.tool
+    async def get_typical_weekly_basket(
+        ctx: RunContext[AgentDeps],
+    ) -> TypicalWeeklyBasket:
+        """Return the curated Israeli weekly grocery basket.
+
+        Use when the user asks what is in a typical / weekly Israeli basket, or
+        wants totals for that basket without naming every item. Lines with
+        include_in_chat_total=true have shared barcodes for
+        compare_basket_prices, which prices them at every chain; produce,
+        potatoes, and chicken are listed but excluded from the chat money total.
+        """
+
+        return load_typical_weekly_basket()
+
+    @toolset.tool
+    async def compare_basket_prices(
+        ctx: RunContext[AgentDeps], items: list[BasketItemInput]
+    ) -> BasketComparison:
+        """Total a multi-product basket across every chain that prices it.
+
+        Use after resolving each product to an item_code with find_products.
+        Returns `chains_compared` (chains pricing at least one line, complete
+        chains cheapest first), per-line `line_totals` for each of them, plus
+        `single_chain_totals` and `mixed_store_total`. When answering, always render two tables: line
+        prices by chain, then basket totals by chain (see is_complete).
+        Missing/NULL prices are excluded — never ₪0. Rank one-store winners
+        only among complete chains.
+        """
+
+        if not items:
+            raise ModelRetry(EMPTY_BASKET_MESSAGE)
+
+        raw_pairs: list[tuple[int, float]] = []
+        for item in items:
+            try:
+                quantity = float(item.quantity)
+            except (TypeError, ValueError) as error:
+                raise ModelRetry(INVALID_BASKET_QUANTITY_MESSAGE) from error
+            if quantity <= 0:
+                raise ModelRetry(INVALID_BASKET_QUANTITY_MESSAGE)
+            raw_pairs.append((int(item.item_code), quantity))
+
+        requests = merge_basket_requests(raw_pairs)
+        if len(requests) > MAX_BASKET_LINES:
+            raise ModelRetry(BASKET_TOO_LARGE_MESSAGE)
+
+        item_codes = [request.item_code for request in requests]
+        rows = await ctx.deps.database.fetch_all(
+            queries.COMPARE_BASKET_PRICES_SQL, (item_codes,)
+        )
+        return ensure_basket_comparison_valid(
+            build_basket_comparison(requests, group_basket_price_rows(rows))
         )
 
     @toolset.tool

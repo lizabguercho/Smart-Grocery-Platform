@@ -8,10 +8,12 @@ from src.agent_platform.chat_service.models import AgentConfig, UsageBudget
 from src.agent_platform.config import (
     DEFAULT_AGENT_MODEL,
     DEFAULT_MAX_TOKENS,
+    DEFAULT_TOOL_CALLS_LIMIT,
     AgentPlatformConfig,
     RemoteDatabaseSettings,
     default_skills_directory,
 )
+from src.agent_platform.grocery.grocery_toolset import MAX_BASKET_LINES
 
 REMOTE_ENV_VARS = (
     "REMOTE_DB_HOST",
@@ -130,6 +132,14 @@ def test_usage_budget_maps_onto_usage_limits() -> None:
     assert limits.request_limit == 3
     assert limits.tool_calls_limit == 4
     assert limits.total_tokens_limit == 5
+
+
+
+def test_tool_calls_limit_fits_the_largest_basket() -> None:
+    # One find_products call per line, sent in one step, plus load_skill and
+    # compare_basket_prices. The limit is checked for the whole step, so a
+    # lower one refuses a full basket before any search runs.
+    assert DEFAULT_TOOL_CALLS_LIMIT >= MAX_BASKET_LINES + 2
 
 
 def test_skills_directory_exists() -> None:

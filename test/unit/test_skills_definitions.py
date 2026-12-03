@@ -19,10 +19,17 @@ from src.agent_platform.config import default_skills_directory
 SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MAX_NAME_LENGTH = 64
 MAX_DESCRIPTION_LENGTH = 1024
-EXPECTED_SKILLS = {"grocery-database", "price-comparison", "chain-competitiveness"}
+EXPECTED_SKILLS = {
+    "basket-comparison",
+    "grocery-database",
+    "price-comparison",
+    "chain-competitiveness",
+}
 GROCERY_TOOL_NAMES = {
     "find_products",
     "compare_product_prices",
+    "get_typical_weekly_basket",
+    "compare_basket_prices",
     "cheapest_chain_summary",
     "category_price_summary",
     "database_overview",
