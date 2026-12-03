@@ -602,6 +602,9 @@ async def test_compare_basket_prices_totals_single_chain_and_mixed_store(
     assert milk.most_expensive_line_total == pytest.approx(15.80)
     assert bread.most_expensive_chains == ["Shufersal", "Victory"]
     assert bread.most_expensive_line_total == pytest.approx(8.00)
+    # Rami Levy is the cheapest complete chain: each line's price there.
+    assert milk.price_at_cheapest_chain == pytest.approx(13.80)
+    assert bread.price_at_cheapest_chain == pytest.approx(7.50)
     assert result.chains_compared == ["Rami Levy", "Shufersal", "Victory"]
     assert result.complete_chain_count == 3
     assert database.params_for(COMPARE_BASKET)[0] == [101, 202]

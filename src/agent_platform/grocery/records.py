@@ -163,6 +163,9 @@ class BasketLineComparison:
     # The other end of the line, for a one-row-per-product answer table.
     most_expensive_chains: list[str] = field(default_factory=list)
     most_expensive_line_total: float | None = None
+    # This line's price at the cheapest complete chain (the basket's
+    # recommended shop); None when no chain prices every line.
+    price_at_cheapest_chain: float | None = None
 
 
 @dataclass(frozen=True)

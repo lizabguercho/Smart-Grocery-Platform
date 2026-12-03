@@ -8,7 +8,7 @@ from `grocery.chain_prices`, so every loaded chain takes part.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from src.agent_platform.grocery.chains import CHAIN_PROFILES, profile_for_chain_id
 from src.agent_platform.grocery.records import (
@@ -262,6 +262,22 @@ def build_basket_comparison(
         )
         for total in single_chain_totals
     ]
+
+    # Each line's price at the recommended chain (the first cheapest complete
+    # chain), so an answer table can show "price at Rami Levy" per product
+    # without looking it up among every chain's prices.
+    if cheapest_single_chains:
+        recommended = cheapest_single_chains[0]
+        lines = [
+            replace(
+                line,
+                price_at_cheapest_chain=next(
+                    (t.price for t in line.line_totals if t.chain == recommended),
+                    None,
+                ),
+            )
+            for line in lines
+        ]
 
     mixed_parts = [
         line.cheapest_line_total
