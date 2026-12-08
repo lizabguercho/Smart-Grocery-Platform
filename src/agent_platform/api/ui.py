@@ -433,7 +433,8 @@ CHAT_UI_HTML = """<!DOCTYPE html>
       // smaller total is not read as a cheaper basket.
       const lineNames = {};
       (data.lines || []).forEach((line) => {
-        lineNames[line.item_code] = shortItemName(hebrew ? line.item_name : (line.item_name_en || line.item_name));
+        lineNames[line.item_code] = line.display_name
+          || shortItemName(hebrew ? line.item_name : (line.item_name_en || line.item_name));
       });
       const withoutText = (row) => {
         const codes = row.missing_item_codes || [];

@@ -63,7 +63,8 @@ list, or wants prices for the typical weekly basket without listing items:
    - If the user asked what it **costs** or **where it is cheapest**, go on
      to step 4.
 4. To price it, call `compare_basket_prices` once with every line where
-   `include_in_chat_total` is true (`item_code` + `quantity` from the tool).
+   `include_in_chat_total` is true (`item_code` + `quantity` from the tool,
+   and a short `label`: `name_en` for an English answer).
 5. Say clearly that produce (tomatoes, cucumbers, bananas), potatoes, and
    chicken are part of the basket but **excluded from the chat total**, using
    `excluded_from_chat_total` for the reason (no shared barcode across chains,
@@ -104,8 +105,11 @@ merged by the tool (quantities summed). A basket is capped at 30 distinct
 lines; for a longer list, ask the user to trim or split it.
 
 **3. Total once.** Call `compare_basket_prices` with the full list of
-`{item_code, quantity}`. Do not sum prices yourself and do not call
-`compare_product_prices` in a loop for basket totals.
+`{item_code, quantity, label}`. `label` is the short product name you will
+show in the answer table, in the reply's language ("Tnuva milk 3%, 2 L" /
+"חלב תנובה 3%, 2 ליטר"); the chat page shows it in the chart, so an English
+answer gets English names there too. Do not sum prices yourself and do not
+call `compare_product_prices` in a loop for basket totals.
 
 **4. Report: a verdict, one small table, two short lines.** The user wants
 to know where to shop. The chat page draws every chain's total as a chart
@@ -138,7 +142,7 @@ than the other chains." Special cases, never a ₪0 saving:
   kashrut marks, supplier names and stray punctuation from the catalogue name:
   "ביצים 18 יח M פיקוח מ.לסר" becomes "18 ביצים, גודל M" / "18 eggs, size M";
   "חלב תנובה 3% שומן 2 ליטר עד"ח" becomes "חלב תנובה 3%, 2 ליטר" / "Tnuva
-  milk 3%, 2 L". In English, use `item_name_en` when set.
+  milk 3%, 2 L". Use the same name you passed as the line's `label`.
 - **At <chain>:** the column header names the recommended chain; the cell is
   the line's `price_at_cheapest_chain`.
 - **Price range:** `cheapest_line_total`–`most_expensive_line_total`

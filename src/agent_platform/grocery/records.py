@@ -166,6 +166,9 @@ class BasketLineComparison:
     # This line's price at the cheapest complete chain (the basket's
     # recommended shop); None when no chain prices every line.
     price_at_cheapest_chain: float | None = None
+    # The short name the model gave this line (`label`), in the answer's
+    # language; the chat page shows it in the basket chart.
+    display_name: str | None = None
 
 
 @dataclass(frozen=True)

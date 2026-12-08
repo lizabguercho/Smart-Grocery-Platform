@@ -8,6 +8,7 @@ what the tool answers and when to reach for it.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from decimal import Decimal
 
 from pydantic import BaseModel, Field
@@ -60,6 +61,7 @@ DEFAULT_CATEGORY_LIMIT = 20
 MIN_CHAINS_FOR_COMPARISON = 2
 MAX_CHAINS = CHAIN_COUNT
 MAX_BASKET_LINES = 30
+MAX_BASKET_LABEL_LENGTH = 60
 
 SEARCH_PATTERN_TEMPLATE = "%{term}%"
 # Pack/unit words vary in the catalogue (יח / יחי / יחידות / units), so exact
@@ -193,6 +195,26 @@ class BasketItemInput(BaseModel):
 
     item_code: int
     quantity: float = Field(default=1.0, gt=0)
+    label: str | None = Field(
+        default=None,
+        description=(
+            "Short product name in the reply's language, as in the answer "
+            "table: 'Tnuva milk 3%, 2 L' or 'חלב תנובה 3%, 2 ליטר'."
+        ),
+    )
+
+
+def with_line_labels(
+    result: BasketComparison, labels: dict[int, str]
+) -> BasketComparison:
+    """Copy the model's short names onto the basket lines as `display_name`."""
+
+    if not labels:
+        return result
+    lines = [
+        replace(line, display_name=labels.get(line.item_code)) for line in result.lines
+    ]
+    return replace(result, lines=lines)
 
 
 def _token_pattern(token: str) -> str:
@@ -442,16 +464,18 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
         Use after resolving each product to an item_code with find_products.
         Returns `chains_compared` (chains pricing at least one line, complete
         chains cheapest first), per-line `line_totals` for each of them, plus
-        `single_chain_totals` and `mixed_store_total`. When answering, always render two tables: line
-        prices by chain, then basket totals by chain (see is_complete).
-        Missing/NULL prices are excluded — never ₪0. Rank one-store winners
-        only among complete chains.
+        `single_chain_totals` and `mixed_store_total`. Give each item a short
+        `label` in the reply's language (the name you will show in the answer
+        table); the chat page uses it in its chart. Answer with the layout in
+        the basket-comparison skill. Missing/NULL prices are excluded, never
+        ₪0. Rank one-store winners only among complete chains.
         """
 
         if not items:
             raise ModelRetry(EMPTY_BASKET_MESSAGE)
 
         raw_pairs: list[tuple[int, float]] = []
+        labels: dict[int, str] = {}
         for item in items:
             try:
                 quantity = float(item.quantity)
@@ -460,6 +484,10 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
             if quantity <= 0:
                 raise ModelRetry(INVALID_BASKET_QUANTITY_MESSAGE)
             raw_pairs.append((int(item.item_code), quantity))
+            # Cut, not rejected: a long name should not cost the model a retry.
+            label = (item.label or "").strip()[:MAX_BASKET_LABEL_LENGTH]
+            if label:
+                labels.setdefault(int(item.item_code), label)
 
         requests = merge_basket_requests(raw_pairs)
         if len(requests) > MAX_BASKET_LINES:
@@ -469,9 +497,10 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
         rows = await ctx.deps.database.fetch_all(
             queries.COMPARE_BASKET_PRICES_SQL, (item_codes,)
         )
-        return ensure_basket_comparison_valid(
+        result = ensure_basket_comparison_valid(
             build_basket_comparison(requests, group_basket_price_rows(rows))
         )
+        return with_line_labels(result, labels)
 
     @toolset.tool
     async def cheapest_chain_summary(

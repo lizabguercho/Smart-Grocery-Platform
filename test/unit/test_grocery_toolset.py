@@ -812,3 +812,66 @@ async def test_compare_basket_prices_asks_again_on_empty_items(toolset) -> None:
 
     with pytest.raises(ModelRetry, match="items was empty"):
         await call(toolset, "compare_basket_prices", database, items=[])
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_keeps_the_models_short_names(toolset) -> None:
+    database = FakeGroceryDatabase(
+        rows={
+            COMPARE_BASKET: basket_rows(
+                101,
+                'חלב תנובה 3% שומן 2 ליטר עד"ח',
+                {SHUFERSAL: Decimal("7.50"), RAMI_LEVY: Decimal("6.90")},
+            )
+            + basket_rows(
+                202,
+                "לחם אחיד כהה פרוס 750 גרם.",
+                {SHUFERSAL: Decimal("8.00"), RAMI_LEVY: Decimal("7.50")},
+            )
+            + basket_rows(
+                303,
+                "ביצים 18 יח M",
+                {SHUFERSAL: Decimal("19.90"), RAMI_LEVY: Decimal("19.60")},
+            )
+        }
+    )
+
+    result = await call(
+        toolset,
+        "compare_basket_prices",
+        database,
+        items=[
+            BasketItemInput(item_code=101, quantity=1, label="  Tnuva milk 3%, 2 L "),
+            BasketItemInput(item_code=202, quantity=1),
+            BasketItemInput(item_code=101, quantity=1, label="Milk again"),
+            BasketItemInput(item_code=303, quantity=1, label="x" * 100),
+        ],
+    )
+
+    names = {line.item_code: line.display_name for line in result.lines}
+    assert names[101] == "Tnuva milk 3%, 2 L"  # trimmed; the first label wins
+    assert names[202] is None
+    assert names[303] == "x" * 60
+    assert result.lines[0].quantity == 2
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_without_labels_leaves_display_name_empty(
+    toolset,
+) -> None:
+    database = FakeGroceryDatabase(
+        rows={
+            COMPARE_BASKET: basket_rows(
+                101, "חלב", {SHUFERSAL: Decimal("7.50"), RAMI_LEVY: Decimal("6.90")}
+            )
+        }
+    )
+
+    result = await call(
+        toolset,
+        "compare_basket_prices",
+        database,
+        items=[BasketItemInput(item_code=101)],
+    )
+
+    assert result.lines[0].display_name is None
