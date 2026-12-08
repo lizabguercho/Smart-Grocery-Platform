@@ -353,6 +353,7 @@ CHAT_UI_HTML = """<!DOCTYPE html>
         cheapest: 'Cheapest', total: 'Basket total', save: 'You save',
         vs: 'vs.', complete: 'Chains with every item', of: 'of',
         bars: 'Basket total per chain', spread: (n, amount, pct) => `All ${n} chains with every item are within ${amount} (${pct}%) of each other.`, missing: 'items',
+        partial: 'Missing some items', without: 'without', withoutN: (n) => `without ${n} items`,
         none: 'No chain prices every item', badge: 'Cheapest',
         only: 'The only chain with every item', same: 'Same price at',
       },
@@ -360,6 +361,7 @@ CHAT_UI_HTML = """<!DOCTYPE html>
         cheapest: 'הכי זול', total: 'סה״כ סל', save: 'חיסכון',
         vs: 'לעומת', complete: 'רשתות עם כל הפריטים', of: 'מתוך',
         bars: 'סה״כ הסל בכל רשת', spread: (n, amount, pct) => `כל ${n} הרשתות עם כל הפריטים בטווח של ${amount} (${pct}%) זו מזו.`, missing: 'פריטים',
+        partial: 'חסרים חלק מהפריטים', without: 'בלי', withoutN: (n) => `בלי ${n} פריטים`,
         none: 'אין רשת עם כל הפריטים', badge: 'הכי זול',
         only: 'הרשת היחידה עם כל הפריטים', same: 'אותו מחיר ב-',
       },
@@ -381,13 +383,19 @@ CHAT_UI_HTML = """<!DOCTYPE html>
       </div>`;
     }
 
+    // A catalogue name cut to its first words, without sizes and codes:
+    // "חלב תנובה 3% שומן 2 ליטר" -> "חלב תנובה".
+    function shortItemName(name) {
+      const words = String(name || '').split(/\\s+/).filter((word) => word.length > 1 && !/[0-9%*."\\/]/.test(word));
+      return words.slice(0, 2).join(' ') || String(name || '');
+    }
+
     function renderBasketChart(box, data, hebrew) {
       const t = BASKET_LABELS[hebrew ? 'he' : 'en'];
       const chainName = (name) => (hebrew && CHAIN_NAMES_HE[name]) || name;
       const totals = data.single_chain_totals || [];
       const complete = totals.filter((row) => row.is_complete && row.total !== null);
       const partial = totals.filter((row) => !row.is_complete);
-      const lines = data.compared_lines || 0;
 
       const stats = [];
       if (complete.length) {
@@ -421,9 +429,24 @@ CHAT_UI_HTML = """<!DOCTYPE html>
           <div class="text-end tabular-nums text-slate-200">${shekels(row.total)}</div>
           <div class="text-end tabular-nums text-slate-400">${extra === 0 ? '' : '+' + shekels(extra)}</div>`;
       }).join('');
-      const missing = partial.map((row) => `<div class="text-slate-500 truncate">${escapeHtml(chainName(row.chain))}</div>
-          <div class="h-3 rounded-sm border border-dashed border-slate-600"></div>
-          <div class="text-end text-slate-500 col-span-2">${row.priced_lines} ${t.of} ${lines} ${t.missing}</div>`).join('');
+      // Partial chains: their total and what they lack, with no bar, so a
+      // smaller total is not read as a cheaper basket.
+      const lineNames = {};
+      (data.lines || []).forEach((line) => {
+        lineNames[line.item_code] = shortItemName(hebrew ? line.item_name : (line.item_name_en || line.item_name));
+      });
+      const withoutText = (row) => {
+        const codes = row.missing_item_codes || [];
+        if (codes.length > 2) return t.withoutN(codes.length);
+        return `${t.without} <bdi>${codes.map((code) => escapeHtml(lineNames[code] || String(code))).join(', ')}</bdi>`;
+      };
+      const partialRows = partial.map((row) => `<div class="text-slate-400 truncate">${escapeHtml(chainName(row.chain))}</div>
+          <div class="text-end tabular-nums text-slate-300">${row.total === null ? '—' : shekels(row.total)}</div>
+          <div class="text-slate-500">${withoutText(row)}</div>`).join('');
+      const missing = partial.length
+        ? `<div class="text-[11px] text-slate-400 mt-3 mb-1.5">${escapeHtml(t.partial)}</div>
+          <div class="grid items-center gap-x-3 gap-y-1" style="grid-template-columns: minmax(110px, 170px) auto minmax(0, 1fr);">${partialRows}</div>`
+        : '';
 
       const spreadNote = complete.length > 1 && data.single_chain_absolute_saving !== null
         ? `<div class="text-[11px] text-slate-400 mt-2">${escapeHtml(t.spread(
@@ -438,8 +461,8 @@ CHAT_UI_HTML = """<!DOCTYPE html>
         <div class="flex flex-wrap gap-2 mb-3">${stats.join('')}</div>
         <div class="text-[11px] text-slate-400 mb-1.5">${escapeHtml(t.bars)}</div>
         <div class="grid items-center gap-x-3 gap-y-1.5" style="grid-template-columns: minmax(110px, 170px) minmax(0, 1fr) auto auto;">
-          ${bars}${missing}
-        </div>${spreadNote}`;
+          ${bars}
+        </div>${spreadNote}${missing}`;
     }
 
     chatForm.addEventListener('submit', async (e) => {
