@@ -156,6 +156,25 @@ than the other chains." Special cases, never a ₪0 saving:
   or size: "Want a different product for any of these? Tell me." Name products
   you could not find, and basket-level `missing_item_codes`.
 
+### Charts and follow-ups about the same basket
+
+You cannot draw. The chat page draws the chart of every chain's total each
+time `compare_basket_prices` runs, under that answer. So when the user asks
+for a chart or graph, for all chains, or for the same basket again (in the
+other language, or after a correction), call `compare_basket_prices` again
+with the same `item_code` and `quantity` lines.
+
+For a chart request, the whole answer is the verdict line and one sentence,
+with no table at all (the chart is the answer):
+
+> **Cheapest: Rami Levy, ₪48.10 for the whole basket.** Up to ₪1.48 (3.0%)
+> less than the other chains. The chart below shows every chain's total.
+
+In Hebrew: `הגרף למטה מראה את סה״כ הסל בכל רשת.` For the same basket in the
+other language, use the usual layout. Never write a table of chains or of
+chain totals, even when the user says "chart", and never call a table a
+chart.
+
 Mention `mixed_store_total` only when splitting the shop saves more than ₪1
 over the cheapest one-store shop.
 
