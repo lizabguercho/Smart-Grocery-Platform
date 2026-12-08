@@ -875,3 +875,79 @@ async def test_compare_basket_prices_without_labels_leaves_display_name_empty(
     )
 
     assert result.lines[0].display_name is None
+
+
+class SequencedSearchDatabase(FakeGroceryDatabase):
+    """Answers each product search with the next batch of rows, in order."""
+
+    def __init__(self, batches: list[list[tuple]]) -> None:
+        super().__init__()
+        self.batches = batches
+
+    async def fetch_all(self, sql: str, params: tuple = (), **options) -> list[tuple]:
+        self.executed.append((sql, tuple(params)))
+        return self.batches.pop(0) if self.batches else []
+
+
+@pytest.mark.anyio
+async def test_find_products_broadens_past_matches_no_other_chain_sells(
+    toolset,
+) -> None:
+    one_chain_only = [(7290015229067, "12 ביצים M 12 יחידות", "כללי", False, None)]
+    comparable = [(7290000000018, "ביצים L 12 יח", "תנובה", True, 11)]
+    database = SequencedSearchDatabase([one_chain_only, comparable])
+
+    result = await call(toolset, "find_products", database, name_query="12 ביצים")
+
+    assert [match.item_code for match in result.matches] == [7290000000018]
+    assert len(database.executed) == 2
+
+
+@pytest.mark.anyio
+async def test_find_products_returns_first_matches_when_none_are_comparable(
+    toolset,
+) -> None:
+    one_chain_only = [(7290015229067, "12 ביצים M 12 יחידות", "כללי", False, None)]
+    database = SequencedSearchDatabase([one_chain_only])
+
+    result = await call(toolset, "find_products", database, name_query="12 ביצים")
+
+    assert [match.item_code for match in result.matches] == [7290015229067]
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_names_unpriced_items_and_chains_without(
+    toolset,
+) -> None:
+    database = FakeGroceryDatabase(
+        rows={
+            COMPARE_BASKET: basket_rows(
+                101, "חלב", {SHUFERSAL: Decimal("7.50"), RAMI_LEVY: Decimal("6.90")}
+            )
+            + basket_rows(202, "לחם", {SHUFERSAL: Decimal("8.00"), RAMI_LEVY: None})
+        }
+    )
+
+    result = await call(
+        toolset,
+        "compare_basket_prices",
+        database,
+        items=[
+            BasketItemInput(item_code=101, label="Milk"),
+            BasketItemInput(item_code=202, label="Bread"),
+            BasketItemInput(item_code=999, label="12 eggs"),
+            BasketItemInput(item_code=998),
+        ],
+    )
+
+    assert result.missing_items == ["12 eggs", "998"]
+    without = {line.item_code: line.chains_without for line in result.lines}
+    assert without == {101: [], 202: ["Rami Levy"]}
+    assert result.chain_names_he == {"Shufersal": "שופרסל", "Rami Levy": "רמי לוי"}
+
+
+def test_every_chain_has_a_hebrew_name() -> None:
+    from src.agent_platform.grocery.chains import CHAIN_PROFILES, HEBREW_CHAIN_NAMES
+
+    assert len(HEBREW_CHAIN_NAMES) == len(CHAIN_PROFILES)
+    assert all(re.fullmatch(r"[א-ת ]+", name) for name in HEBREW_CHAIN_NAMES.values())

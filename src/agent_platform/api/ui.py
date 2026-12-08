@@ -353,7 +353,7 @@ CHAT_UI_HTML = """<!DOCTYPE html>
         cheapest: 'Cheapest', total: 'Basket total', save: 'You save',
         vs: 'vs.', complete: 'Chains with every item', of: 'of',
         bars: 'Basket total per chain', spread: (n, amount, pct) => `All ${n} chains with every item are within ${amount} (${pct}%) of each other.`, missing: 'items',
-        partial: 'Missing some items', without: 'without', withoutN: (n) => `without ${n} items`,
+        partial: 'Missing some items', without: 'without', unpriced: 'No price to compare for', withoutN: (n) => `without ${n} items`,
         none: 'No chain prices every item', badge: 'Cheapest',
         only: 'The only chain with every item', same: 'Same price at',
       },
@@ -361,7 +361,7 @@ CHAT_UI_HTML = """<!DOCTYPE html>
         cheapest: 'הכי זול', total: 'סה״כ סל', save: 'חיסכון',
         vs: 'לעומת', complete: 'רשתות עם כל הפריטים', of: 'מתוך',
         bars: 'סה״כ הסל בכל רשת', spread: (n, amount, pct) => `כל ${n} הרשתות עם כל הפריטים בטווח של ${amount} (${pct}%) זו מזו.`, missing: 'פריטים',
-        partial: 'חסרים חלק מהפריטים', without: 'בלי', withoutN: (n) => `בלי ${n} פריטים`,
+        partial: 'חסרים חלק מהפריטים', without: 'בלי', unpriced: 'אין מחיר להשוואה עבור', withoutN: (n) => `בלי ${n} פריטים`,
         none: 'אין רשת עם כל הפריטים', badge: 'הכי זול',
         only: 'הרשת היחידה עם כל הפריטים', same: 'אותו מחיר ב-',
       },
@@ -449,6 +449,11 @@ CHAT_UI_HTML = """<!DOCTYPE html>
           <div class="grid items-center gap-x-3 gap-y-1" style="grid-template-columns: minmax(110px, 170px) auto minmax(0, 1fr);">${partialRows}</div>`
         : '';
 
+      const unpricedItems = data.missing_items || [];
+      const unpriced = unpricedItems.length
+        ? `<div class="text-[11px] text-amber-300/90 mt-3">${escapeHtml(t.unpriced)}: <bdi>${unpricedItems.map(escapeHtml).join(', ')}</bdi></div>`
+        : '';
+
       const spreadNote = complete.length > 1 && data.single_chain_absolute_saving !== null
         ? `<div class="text-[11px] text-slate-400 mt-2">${escapeHtml(t.spread(
             complete.length,
@@ -463,7 +468,7 @@ CHAT_UI_HTML = """<!DOCTYPE html>
         <div class="text-[11px] text-slate-400 mb-1.5">${escapeHtml(t.bars)}</div>
         <div class="grid items-center gap-x-3 gap-y-1.5" style="grid-template-columns: minmax(110px, 170px) minmax(0, 1fr) auto auto;">
           ${bars}
-        </div>${spreadNote}${missing}`;
+        </div>${spreadNote}${missing}${unpriced}`;
     }
 
     chatForm.addEventListener('submit', async (e) => {

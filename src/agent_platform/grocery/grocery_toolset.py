@@ -199,7 +199,9 @@ class BasketItemInput(BaseModel):
         default=None,
         description=(
             "Short product name in the reply's language, as in the answer "
-            "table: 'Tnuva milk 3%, 2 L' or 'חלב תנובה 3%, 2 ליטר'."
+            "table. English words for an English question even though the "
+            "catalogue name is Hebrew ('Tnuva milk 3%, 2 L'); Hebrew for a "
+            "Hebrew question ('חלב תנובה 3%, 2 ליטר')."
         ),
     )
 
@@ -207,14 +209,22 @@ class BasketItemInput(BaseModel):
 def with_line_labels(
     result: BasketComparison, labels: dict[int, str]
 ) -> BasketComparison:
-    """Copy the model's short names onto the basket lines as `display_name`."""
+    """Copy the model's short names onto the result.
+
+    Each line gets its label as `display_name`, and `missing_items` names the
+    unpriced products by label, so the answer and the chart can say which
+    products are left out.
+    """
 
     if not labels:
         return result
     lines = [
         replace(line, display_name=labels.get(line.item_code)) for line in result.lines
     ]
-    return replace(result, lines=lines)
+    missing_items = [
+        labels.get(item_code, str(item_code)) for item_code in result.missing_item_codes
+    ]
+    return replace(result, lines=lines, missing_items=missing_items)
 
 
 def _token_pattern(token: str) -> str:
@@ -371,14 +381,23 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
         if not term:
             raise ModelRetry(EMPTY_SEARCH_MESSAGE)
         capped = max(1, min(limit, MAX_SEARCH_LIMIT))
+        # Broaden until a set finds a comparable product (row[3]); a narrow
+        # set that finds only products sold in one chain is not enough, since
+        # those cannot be priced in a comparison. If no set finds a
+        # comparable product, return the first set that found anything.
         rows: list = []
+        first_rows: list = []
         for patterns in iter_search_patterns(term):
             rows = await ctx.deps.database.fetch_all(
                 queries.FIND_PRODUCTS_SQL,
                 (patterns, *search_rank_patterns(patterns), capped),
             )
-            if rows:
+            if rows and not first_rows:
+                first_rows = rows
+            if any(row[3] for row in rows):
                 break
+        else:
+            rows = first_rows
         matches = [
             ProductMatch(
                 item_code=row[0],

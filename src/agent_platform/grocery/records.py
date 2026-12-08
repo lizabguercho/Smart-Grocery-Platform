@@ -169,6 +169,9 @@ class BasketLineComparison:
     # The short name the model gave this line (`label`), in the answer's
     # language; the chat page shows it in the basket chart.
     display_name: str | None = None
+    # Chains in `chains_compared` with no price for this line, so an answer
+    # can say who doesn't sell it without reading every chain's price.
+    chains_without: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -218,4 +221,9 @@ class BasketComparison:
     chains_compared: list[str] = field(default_factory=list)
     # How many chains in `chains_compared` price every line ("9 of 11").
     complete_chain_count: int = 0
+    # Requested products with no comparable price, by the model's `label`
+    # (the barcode when no label was given). They are not in any total.
+    missing_items: list[str] = field(default_factory=list)
+    # Hebrew names of `chains_compared`, for Hebrew answers.
+    chain_names_he: dict[str, str] = field(default_factory=dict)
     note: str = ""

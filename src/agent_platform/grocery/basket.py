@@ -10,7 +10,11 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from src.agent_platform.grocery.chains import CHAIN_PROFILES, profile_for_chain_id
+from src.agent_platform.grocery.chains import (
+    CHAIN_PROFILES,
+    HEBREW_CHAIN_NAMES,
+    profile_for_chain_id,
+)
 from src.agent_platform.grocery.records import (
     PRICE_PRECISION,
     BasketComparison,
@@ -186,6 +190,9 @@ def build_basket_comparison(
                 cheapest_line_total=cheapest_line_total,
                 most_expensive_chains=most_expensive_chains,
                 most_expensive_line_total=most_expensive_line_total,
+                chains_without=[
+                    total.chain for total in line_totals if total.price is None
+                ],
             )
         )
 
@@ -313,5 +320,10 @@ def build_basket_comparison(
         mixed_vs_cheapest_single_percent_saving=mixed_vs_cheapest_percent,
         chains_compared=[chain_names[chain_id] for chain_id in chain_ids],
         complete_chain_count=sum(total.is_complete for total in single_chain_totals),
+        missing_items=[str(item_code) for item_code in missing_item_codes],
+        chain_names_he={
+            chain_names[chain_id]: HEBREW_CHAIN_NAMES[chain_names[chain_id]]
+            for chain_id in chain_ids
+        },
         note=BASKET_NOTE,
     )
