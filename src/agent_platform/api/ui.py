@@ -156,9 +156,6 @@ CHAT_UI_HTML = """<!DOCTYPE html>
     const LOGS_STORAGE_KEY = 'sgp.chat.showLogs';
 
     let currentConversationId = null;
-    // The conversation's last basket result, to draw its chart again when a
-    // follow-up asks for one and the model does not rerun the basket tool.
-    let lastBasketData = null;
     let isStreaming = false;
     let showLogs = false;
 
@@ -262,7 +259,6 @@ CHAT_UI_HTML = """<!DOCTYPE html>
     // Reset thread
     btnNewChat.addEventListener('click', () => {
       currentConversationId = null;
-      lastBasketData = null;
       messagesContainer.innerHTML = '';
       messagesContainer.appendChild(emptyState);
       emptyState.style.display = 'flex';
@@ -368,9 +364,6 @@ CHAT_UI_HTML = """<!DOCTYPE html>
         only: 'הרשת היחידה עם כל הפריטים', same: 'אותו מחיר ב-',
       },
     };
-
-    // A follow-up asks for the chart, or the answer points to it.
-    const CHART_WORDS = /chart|graph|גרף|גרפים|תרשים|הגרף למטה/i;
 
     function isHebrewText(text) {
       return /[א-ת]/.test(text || '');
@@ -566,8 +559,6 @@ CHAT_UI_HTML = """<!DOCTYPE html>
             }
           }
           if (payload.tool_name === 'compare_basket_prices' && payload.data) {
-            lastBasketData = payload.data;
-            chartBox.dataset.drawn = '1';
             renderBasketChart(chartBox, payload.data, isHebrewText(message));
           }
         } else if (type === 'text_delta') {
@@ -589,10 +580,6 @@ CHAT_UI_HTML = """<!DOCTYPE html>
           if (payload.text) {
             accumulatedText = payload.text;
             contentBox.innerHTML = marked.parse(payload.text);
-          }
-          const wantsChart = CHART_WORDS.test(message) || CHART_WORDS.test(payload.text || '');
-          if (!chartBox.dataset.drawn && lastBasketData && wantsChart) {
-            renderBasketChart(chartBox, lastBasketData, isHebrewText(message));
           }
         }
       }
