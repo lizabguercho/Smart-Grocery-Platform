@@ -26,7 +26,7 @@ Only for a **Hebrew** question, use these Hebrew forms:
 
 - Verdict: `**הכי משתלם: רמי לוי — ₪48.10 לכל הסל.** עד ₪1.48 (3.0%) פחות משאר הרשתות.`
 - Product table: `| מוצר | ברמי לוי | טווח מחירים |` (with `| כמות |` after `מוצר` only when a quantity is not 1)
-- Product names: short, never the catalogue name as is. `חלב תנובה 3% שומן 2 ליטר עד"ח` → `חלב תנובה 3%, 2 ליטר`; `ביצים 18 יח M פיקוח מ.לסר` → `ביצים M, 18 יח'`; `לחם אחיד כהה פרוס 750 גרם.` → `לחם אחיד כהה פרוס, 750 גרם`; `קוטג' 3% תנובה 250 גרם.` → `קוטג' תנובה 3%, 250 גרם`
+- Product names: short, never the catalogue name as is. `חלב תנובה 3% שומן 2 ליטר עד"ח` → `חלב תנובה 3%, 2 ליטר`; `ביצים 18 יח M פיקוח מ.לסר` → `18 ביצים, גודל M`; `לחם אחיד כהה פרוס 750 גרם.` → `לחם אחיד כהה פרוס, 750 גרם`; `קוטג' 3% תנובה 250 גרם.` → `קוטג' תנובה 3%, 250 גרם`
 - Missing items: `קשת טעמים וסופר ברקת לא מוכרות ביצים.`
 - Swap offer: `רוצה מוצר אחר במקום אחד מאלה? כתוב לי.`
 - Chain names: שופרסל, רמי לוי, ויקטורי, יוחננוף, אושר עד, טיב טעם, קשת טעמים,
@@ -131,9 +131,12 @@ than the other chains." Special cases, never a ₪0 saving:
 |---|---:|---:|
 
 - **Product:** a short shopper's name: brand, product type, key variant
-  (fat %, size letter) and pack size, in the answer's language. Drop codes,
+  (fat %, size letter) and pack size, in the answer's language. Write a count
+  as a number with a whole word next to it ("18 ביצים", "6 יחידות", "18
+  eggs"), never an abbreviation such as יח', and put a size letter last
+  ("גודל M"), so the number stays with its unit in a right-to-left line. Drop codes,
   kashrut marks, supplier names and stray punctuation from the catalogue name:
-  "ביצים 18 יח M פיקוח מ.לסר" becomes "ביצים M, 18 יח'" / "Eggs M, 18 pack";
+  "ביצים 18 יח M פיקוח מ.לסר" becomes "18 ביצים, גודל M" / "18 eggs, size M";
   "חלב תנובה 3% שומן 2 ליטר עד"ח" becomes "חלב תנובה 3%, 2 ליטר" / "Tnuva
   milk 3%, 2 L". In English, use `item_name_en` when set.
 - **At <chain>:** the column header names the recommended chain; the cell is
@@ -176,7 +179,7 @@ over the cheapest one-store shop.
 > | Product | At Rami Levy | Price range |
 > |---|---:|---:|
 > | Tnuva milk 3%, 2 L | ₪14.40 | ₪14.40–14.70 |
-> | Eggs M, 18 pack | ₪19.60 | ₪19.60–20.10 |
+> | 18 eggs, size M | ₪19.60 | ₪19.60–20.10 |
 > | Sliced dark bread, 750 g | ₪8.20 | ₪8.20–8.38 |
 > | Tnuva cottage cheese 3%, 250 g | ₪5.90 | ₪5.90–6.70 |
 >
