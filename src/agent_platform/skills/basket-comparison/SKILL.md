@@ -82,10 +82,11 @@ expands common English grocery words and broadens pack-size tokens, but Hebrew
 is more reliable. Prefer comparable matches (`is_comparable=true`); a
 non-comparable barcode comes back in `missing_item_codes`.
 
-- No matches, or no comparable match (`is_comparable=false` on every row):
-  retry once in Hebrew with the main product noun, optionally plus a size
-  number ("ביצים 12"), before treating it as missing. Send all such retries
-  together in one step too.
+- No matches: retry once with a broader Hebrew term (the main product noun,
+  optionally plus a size number) before telling the user it is missing.
+  Send all such retries together in one step too. Matches that are all
+  non-comparable need no retry: the tool has already searched more broadly.
+  Price them anyway, so the answer can name them as having no price.
 - Brand given (or a barcode): use that match.
 - Only a type and size with no brand ("milk 1L", "eggs 12"), or several
   matches for a brand: pick the plain product with the highest `chain_count`
@@ -104,14 +105,18 @@ non-comparable barcode comes back in `missing_item_codes`.
 **2. Confirm quantities.** Default quantity is 1 when the user did not say.
 Use the quantities they stated (for example 2× milk). Duplicate barcodes are
 merged by the tool (quantities summed). A basket is capped at 30 distinct
-lines; for a longer list, ask the user to trim or split it.
+products. If the tool says the basket is too large, do not split it yourself
+in the same answer: say the limit is 30 and ask which products to remove or
+whether to compare the list in two parts.
 
 **3. Total once.** Call `compare_basket_prices` with the full list of
 `{item_code, quantity, label}`, one entry for every product the user
 named, including any you could only match to a non-comparable barcode. `label` is the short product name you will
 show in the answer table, in the reply's language ("Tnuva milk 3%, 2 L" /
 "חלב תנובה 3%, 2 ליטר"); the chat page shows it in the chart, so an English
-answer gets English names there too. Do not sum prices yourself and do not
+answer gets English names there too. For a Hebrew question, write the label
+in Hebrew even when the product has an English name (`name_en`,
+`item_name_en`). Do not sum prices yourself and do not
 call `compare_product_prices` in a loop for basket totals.
 
 **4. Report: a verdict, one small table, two short lines.** The user wants

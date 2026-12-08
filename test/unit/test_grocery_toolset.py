@@ -951,3 +951,17 @@ def test_every_chain_has_a_hebrew_name() -> None:
 
     assert len(HEBREW_CHAIN_NAMES) == len(CHAIN_PROFILES)
     assert all(re.fullmatch(r"[א-ת ]+", name) for name in HEBREW_CHAIN_NAMES.values())
+
+
+@pytest.mark.anyio
+async def test_compare_basket_prices_too_large_asks_the_user_instead_of_splitting(
+    toolset,
+) -> None:
+    items = [BasketItemInput(item_code=code) for code in range(1, 32)]
+
+    with pytest.raises(ModelRetry) as error:
+        await call(toolset, "compare_basket_prices", FakeGroceryDatabase(), items=items)
+
+    message = str(error.value)
+    assert "30 products" in message
+    assert "do not split" in message

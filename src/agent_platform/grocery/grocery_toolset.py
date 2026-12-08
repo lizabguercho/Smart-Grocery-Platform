@@ -178,9 +178,13 @@ EMPTY_BASKET_MESSAGE = (
 INVALID_BASKET_QUANTITY_MESSAGE = (
     "Each basket line needs item_code and a quantity greater than zero."
 )
+# Asking the user, not splitting: two big baskets in one answer use up the
+# turn's token budget before the answer is written.
 BASKET_TOO_LARGE_MESSAGE = (
-    f"Basket is limited to {MAX_BASKET_LINES} lines. Split the request or "
-    "remove duplicates."
+    f"Basket is limited to {MAX_BASKET_LINES} products. Do not call "
+    "compare_basket_prices again in this answer and do not split the basket "
+    f"yourself: tell the user the limit is {MAX_BASKET_LINES} products, and ask "
+    "which products to remove or whether to compare the list in two parts."
 )
 OVERVIEW_UNAVAILABLE_MESSAGE = "The analytical layer returned no overview row."
 OVERVIEW_NOTE = (
