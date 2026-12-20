@@ -33,6 +33,7 @@ class ChainProfile:
     chain: Chain
     chain_id: int
     display_name: str
+    hebrew_name: str = ""
 
     @property
     def slug(self) -> str:
@@ -40,18 +41,34 @@ class ChainProfile:
 
 
 CHAIN_PROFILES: tuple[ChainProfile, ...] = (
-    ChainProfile(Chain.SHUFERSAL, int(SHUFERSAL_CHAIN_ID), "Shufersal"),
-    ChainProfile(Chain.RAMI_LEVY, int(RAMI_LEVY_CHAIN_ID), "Rami Levy"),
-    ChainProfile(Chain.VICTORY, int(VICTORY_CHAIN_ID), "Victory"),
-    ChainProfile(Chain.YOCHANANOF, int(YOCHANANOF_CHAIN_ID), "Yochananof"),
-    ChainProfile(Chain.OSHER_AD, int(OSHER_AD_CHAIN_ID), "Osher Ad"),
-    ChainProfile(Chain.TIV_TAAM, int(TIV_TAAM_CHAIN_ID), "Tiv Taam"),
-    ChainProfile(Chain.KESHET_TEAMIM, int(KESHET_TEAMIM_CHAIN_ID), "Keshet Teamim"),
-    ChainProfile(Chain.MAHSANEI_HASHUK, int(MAHSANEI_HASHUK_CHAIN_ID), "Mahsanei HaShuk"),
-    ChainProfile(Chain.CARREFOUR, int(CARREFOUR_CHAIN_ID), "Carrefour"),
-    ChainProfile(Chain.SUPER_BAREKET, int(SUPER_BAREKET_CHAIN_ID), "Super Bareket"),
-    ChainProfile(Chain.HATZI_HINAM, int(HATZI_HINAM_CHAIN_ID), "Hatzi Hinam"),
+    ChainProfile(Chain.SHUFERSAL, int(SHUFERSAL_CHAIN_ID), "Shufersal", "שופרסל"),
+    ChainProfile(Chain.RAMI_LEVY, int(RAMI_LEVY_CHAIN_ID), "Rami Levy", "רמי לוי"),
+    ChainProfile(Chain.VICTORY, int(VICTORY_CHAIN_ID), "Victory", "ויקטורי"),
+    ChainProfile(Chain.YOCHANANOF, int(YOCHANANOF_CHAIN_ID), "Yochananof", "יוחננוף"),
+    ChainProfile(Chain.OSHER_AD, int(OSHER_AD_CHAIN_ID), "Osher Ad", "אושר עד"),
+    ChainProfile(Chain.TIV_TAAM, int(TIV_TAAM_CHAIN_ID), "Tiv Taam", "טיב טעם"),
+    ChainProfile(
+        Chain.KESHET_TEAMIM, int(KESHET_TEAMIM_CHAIN_ID), "Keshet Teamim", "קשת טעמים"
+    ),
+    ChainProfile(
+        Chain.MAHSANEI_HASHUK,
+        int(MAHSANEI_HASHUK_CHAIN_ID),
+        "Mahsanei HaShuk",
+        "מחסני השוק",
+    ),
+    ChainProfile(Chain.CARREFOUR, int(CARREFOUR_CHAIN_ID), "Carrefour", "קרפור"),
+    ChainProfile(
+        Chain.SUPER_BAREKET, int(SUPER_BAREKET_CHAIN_ID), "Super Bareket", "סופר ברקת"
+    ),
+    ChainProfile(
+        Chain.HATZI_HINAM, int(HATZI_HINAM_CHAIN_ID), "Hatzi Hinam", "חצי חינם"
+    ),
 )
+
+# English display name -> Hebrew name, for Hebrew answers.
+HEBREW_CHAIN_NAMES: dict[str, str] = {
+    profile.display_name: profile.hebrew_name for profile in CHAIN_PROFILES
+}
 
 CHAIN_COUNT = len(CHAIN_PROFILES)
 

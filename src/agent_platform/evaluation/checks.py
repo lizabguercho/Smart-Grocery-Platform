@@ -12,6 +12,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from src.agent_platform.evaluation.questions import (
     GROCERY_TOOLS,
@@ -122,10 +123,27 @@ def detect_language(text: str) -> ResponseLanguage | None:
     return ResponseLanguage.HE if hebrew > latin else ResponseLanguage.EN
 
 
-def count_tables(text: str) -> int:
-    """Count Markdown tables by their header separator rows."""
+def _cells(line: str) -> int:
+    return len(line.strip().strip("|").split("|"))
 
-    return sum(1 for line in text.splitlines() if TABLE_SEPARATOR.match(line))
+
+def count_tables(text: str) -> int:
+    """Count Markdown tables a renderer will draw.
+
+    A table is a header row followed by a separator row with the same number
+    of columns. When the counts differ, Markdown renderers (marked, in the
+    web chat) show the raw text with its pipes instead of a table, so such a
+    table is not counted.
+    """
+
+    lines = text.splitlines()
+    return sum(
+        1
+        for header, separator in pairwise(lines)
+        if TABLE_SEPARATOR.match(separator)
+        and "|" in header
+        and _cells(header) == _cells(separator)
+    )
 
 
 def _completed(question: ChatEvalQuestion, record: ConversationRecord) -> bool:

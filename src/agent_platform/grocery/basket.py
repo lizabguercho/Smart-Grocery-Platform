@@ -8,9 +8,13 @@ from `grocery.chain_prices`, so every loaded chain takes part.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from src.agent_platform.grocery.chains import CHAIN_PROFILES, profile_for_chain_id
+from src.agent_platform.grocery.chains import (
+    CHAIN_PROFILES,
+    HEBREW_CHAIN_NAMES,
+    profile_for_chain_id,
+)
 from src.agent_platform.grocery.records import (
     PRICE_PRECISION,
     BasketComparison,
@@ -168,6 +172,12 @@ def build_basket_comparison(
             for total in line_totals
             if total.price is not None and total.price == cheapest_line_total
         ]
+        most_expensive_line_total = max(priced_totals) if priced_totals else None
+        most_expensive_chains = [
+            total.chain
+            for total in line_totals
+            if total.price is not None and total.price == most_expensive_line_total
+        ]
         lines.append(
             BasketLineComparison(
                 item_code=request.item_code,
@@ -178,6 +188,11 @@ def build_basket_comparison(
                 line_totals=line_totals,
                 cheapest_chains=cheapest_chains,
                 cheapest_line_total=cheapest_line_total,
+                most_expensive_chains=most_expensive_chains,
+                most_expensive_line_total=most_expensive_line_total,
+                chains_without=[
+                    total.chain for total in line_totals if total.price is None
+                ],
             )
         )
 
@@ -255,6 +270,22 @@ def build_basket_comparison(
         for total in single_chain_totals
     ]
 
+    # Each line's price at the recommended chain (the first cheapest complete
+    # chain), so an answer table can show "price at Rami Levy" per product
+    # without looking it up among every chain's prices.
+    if cheapest_single_chains:
+        recommended = cheapest_single_chains[0]
+        lines = [
+            replace(
+                line,
+                price_at_cheapest_chain=next(
+                    (t.price for t in line.line_totals if t.chain == recommended),
+                    None,
+                ),
+            )
+            for line in lines
+        ]
+
     mixed_parts = [
         line.cheapest_line_total
         for line in lines
@@ -288,5 +319,11 @@ def build_basket_comparison(
         mixed_vs_cheapest_single_absolute_saving=mixed_vs_cheapest_saving,
         mixed_vs_cheapest_single_percent_saving=mixed_vs_cheapest_percent,
         chains_compared=[chain_names[chain_id] for chain_id in chain_ids],
+        complete_chain_count=sum(total.is_complete for total in single_chain_totals),
+        missing_items=[str(item_code) for item_code in missing_item_codes],
+        chain_names_he={
+            chain_names[chain_id]: HEBREW_CHAIN_NAMES[chain_names[chain_id]]
+            for chain_id in chain_ids
+        },
         note=BASKET_NOTE,
     )

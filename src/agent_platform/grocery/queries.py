@@ -14,17 +14,38 @@ legacy; the tools use neither.
 
 from __future__ import annotations
 
+# Parameters: ILIKE patterns (a name must match all of them, in any order),
+# "word starts the name" regex, "whole word" regex (both from
+# search_rank_patterns), limit. ILIKE finds every name containing the words;
+# the order puts the product the user most likely meant first: comparable
+# products, then names where the word stands alone (starting the name first),
+# then products sold in more chains. Names and patterns are compared without
+# ו and י, which Hebrew spelling adds or drops in the same word: the model
+# writes "אוסם" for the catalogue's "אסם". Without that, "חלב" (milk)
+# listed halva and "ביצים" (eggs) an egg slicer first, as the shortest names.
 FIND_PRODUCTS_SQL = """
 SELECT
     p.item_code,
     p.item_name,
     p.manufacture_name,
-    (pc.item_code IS NOT NULL) AS is_comparable
+    (pc.item_code IS NOT NULL) AS is_comparable,
+    pc.chain_count
 FROM grocery.products AS p
 LEFT JOIN grocery.price_comparison AS pc
     ON pc.item_code = p.item_code
-WHERE p.item_name ILIKE %s
-ORDER BY (pc.item_code IS NOT NULL) DESC, length(p.item_name), p.item_name
+WHERE translate(p.item_name, 'וי', '') ILIKE ALL(
+    ARRAY(SELECT translate(term, 'וי', '') FROM unnest(%s::text[]) AS term)
+)
+ORDER BY
+    (pc.item_code IS NOT NULL) DESC,
+    CASE
+        WHEN p.item_name ~* %s THEN 0
+        WHEN p.item_name ~* %s THEN 1
+        ELSE 2
+    END,
+    pc.chain_count DESC NULLS LAST,
+    length(p.item_name),
+    p.item_name
 LIMIT %s
 """
 
