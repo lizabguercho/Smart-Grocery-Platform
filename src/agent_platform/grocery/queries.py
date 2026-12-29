@@ -15,14 +15,16 @@ legacy; the tools use neither.
 from __future__ import annotations
 
 # Parameters: ILIKE patterns (a name must match all of them, in any order),
-# "word starts the name" regex, "whole word" regex (both from
-# search_rank_patterns), limit. ILIKE finds every name containing the words;
-# the order puts the product the user most likely meant first: comparable
-# products, then names where the word stands alone (starting the name first),
-# then products sold in more chains. Names and patterns are compared without
-# ו and י, which Hebrew spelling adds or drops in the same word: the model
-# writes "אוסם" for the catalogue's "אסם". Without that, "חלב" (milk)
-# listed halva and "ביצים" (eggs) an egg slicer first, as the shortest names.
+# "whole phrase" regex, "word starts the name" regex, "whole word" regex (all
+# from search_rank_patterns), limit. ILIKE finds every name containing the
+# words; the order puts the product the user most likely meant first:
+# comparable products, then names with the words together as searched ("שמן
+# זית" before canola oil by the brand "עץ הזית"), then names where the word
+# stands alone (starting the name first), then products sold in more chains.
+# Names and patterns are compared without ו and י, which Hebrew spelling adds
+# or drops in the same word: the model writes "אוסם" for the catalogue's
+# "אסם". Without this order, "חלב" (milk) listed halva and "ביצים" (eggs) an
+# egg slicer first, as the shortest names.
 FIND_PRODUCTS_SQL = """
 SELECT
     p.item_code,
@@ -38,6 +40,7 @@ WHERE translate(p.item_name, 'וי', '') ILIKE ALL(
 )
 ORDER BY
     (pc.item_code IS NOT NULL) DESC,
+    (translate(p.item_name, 'וי', '') ~* translate(%s, 'וי', '')) DESC,
     CASE
         WHEN p.item_name ~* %s THEN 0
         WHEN p.item_name ~* %s THEN 1

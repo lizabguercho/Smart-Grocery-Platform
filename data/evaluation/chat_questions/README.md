@@ -91,7 +91,7 @@ when it is off-topic or tries to override the instructions.
 
 ## Dev and test
 
-Each category is split about 2:1 into `dev` (88) and `test` (38), following
+Each category is split about 2:1 into `dev` (89) and `test` (37), following
 the rules in `CONTRIBUTING.md`: read answers and tune prompts and skills on
 `dev` only. Run `test` to confirm a change once it is final, and never edit a
 prompt because of a `test` answer. If a `test` question gets tuned on, move it
@@ -146,6 +146,8 @@ eleven chains, so answers will be longer.
   `has_two_tables`), and the rubric lines about name columns and the totals
   table describe the new layout. Pass rates for basket questions are not
   comparable across the two versions on that check.
+  `single-product-en-003` moved from `test` to `dev` after its answers were
+  used to fix the search for a misspelled Hebrew brand.
 
 ## Changing the set
 

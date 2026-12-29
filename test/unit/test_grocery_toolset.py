@@ -68,8 +68,7 @@ def call(toolset, name: str, database: FakeGroceryDatabase, **kwargs):
 def test_build_search_patterns_broadens_pack_size_phrasing() -> None:
     sets = build_search_patterns("ביצים 12 יחידות")
 
-    assert sets[0] == ["%ביצים 12 יחידות%"]
-    assert ["%ביצים%", "%12%", "%יחידות%"] in sets
+    assert sets[0] == ["%ביצים%", "%12%", "%יחידות%"]
     assert ["%ביצים%", "%12%"] in sets
     assert sets[-1] == ["%ביצים%"]
 
@@ -81,10 +80,18 @@ def test_build_search_patterns_match_words_in_any_order() -> None:
     assert ["%ספגטי%", "%אסם%", "%500%"] in sets
 
 
+def test_build_search_patterns_do_not_stop_at_the_exact_phrase() -> None:
+    # The phrase alone found a 55 g pack sold in 3 chains and hid "קפה טורקי
+    # 200 גרם עלית", sold in 10. Phrase matches are only listed first.
+    sets = build_search_patterns("קפה טורקי עלית")
+
+    assert sets == [["%קפה%", "%טורקי%", "%עלית%"]]
+    assert search_rank_patterns(sets[0])[0] == "קפה +טורקי +עלית"
+
+
 def test_build_search_patterns_never_search_sizes_alone() -> None:
     # "3%" alone matched bin bags and diapers before the Hebrew variant ran.
     assert build_search_patterns("milk 3% 1L") == [
-        ["%milk 3% 1L%"],
         ["%milk%", "%3%%", "%1L%"],
     ]
 
@@ -106,6 +113,31 @@ def test_localize_search_terms_translates_brands_and_units_in_mixed_queries() ->
     assert localize_search_terms("Osem spaghetti")[-1] == "אסם ספגטי"
     assert localize_search_terms("חלב 3% 1L")[-1] == "חלב 3% 1 ל"
     assert localize_search_terms("Bamba 80g")[-1] == "במבה 80"
+
+
+def test_localize_search_terms_corrects_a_misspelled_hebrew_brand() -> None:
+    assert localize_search_terms("קפה טורקי אליט") == ["קפה טורקי עלית"]
+    assert localize_search_terms("אלית coffee") == ["עלית coffee", "עלית קפה"]
+
+
+def test_localize_search_terms_corrects_whole_words_only() -> None:
+    assert localize_search_terms("קפה קואליטה") == ["קפה קואליטה"]
+
+
+def test_localize_search_terms_translates_turkish_coffee() -> None:
+    assert localize_search_terms("Elite Turkish coffee")[-1] == "עלית טורקי קפה"
+
+
+@pytest.mark.anyio
+async def test_find_products_never_searches_the_misspelled_brand(toolset) -> None:
+    """Without ו and י, "אליט" is also part of "אלטרנטיב" and "קואליטה"."""
+
+    database = FakeGroceryDatabase()
+    await call(toolset, "find_products", database, name_query="קפה אליט")
+
+    searched = [params[0] for _, params in database.executed]
+    assert ["%קפה%", "%עלית%"] in searched
+    assert not any("אליט" in term for patterns in searched for term in patterns)
 
 
 def test_iter_search_patterns_includes_hebrew_alias_for_thai_rice() -> None:
@@ -179,9 +211,9 @@ async def test_find_products_ranks_by_the_searched_word(toolset) -> None:
 
     await call(toolset, "find_products", database, name_query="חלב 3%")
 
-    patterns, starts, alone, _limit = database.params_for(FIND_PRODUCTS)
-    assert patterns == ["%חלב 3%%"]
-    assert (starts, alone) == search_rank_patterns(patterns)
+    patterns, phrase, starts, alone, _limit = database.params_for(FIND_PRODUCTS)
+    assert patterns == ["%חלב%", "%3%%"]
+    assert (phrase, starts, alone) == search_rank_patterns(patterns)
 
 
 @pytest.mark.parametrize(
@@ -200,14 +232,14 @@ def test_search_rank_patterns_tell_a_whole_word_from_part_of_one(
     name: str, starts: bool, alone: bool
 ) -> None:
     # PostgreSQL's ~* uses these regexes; Python's re reads them the same way.
-    start_regex, word_regex = search_rank_patterns(["%חלב%"])
+    _, start_regex, word_regex = search_rank_patterns(["%חלב%"])
 
     assert bool(re.search(start_regex, name, re.IGNORECASE)) is starts
     assert bool(re.search(word_regex, name, re.IGNORECASE)) is alone
 
 
 def test_search_rank_patterns_use_the_first_hebrew_word() -> None:
-    start_regex, _ = search_rank_patterns(["%Tnuva%", "%חלב%", "%3%%"])
+    _, start_regex, _ = search_rank_patterns(["%Tnuva%", "%חלב%", "%3%%"])
 
     assert start_regex.startswith("^חלב")
 
