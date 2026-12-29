@@ -7,7 +7,6 @@ what the tool answers and when to reach for it.
 
 from __future__ import annotations
 
-import re
 from dataclasses import replace
 from decimal import Decimal
 
@@ -31,6 +30,11 @@ from src.agent_platform.grocery.chains import (
     profile_for_chain_id,
 )
 from src.agent_platform.grocery.deps import AgentDeps
+from src.agent_platform.grocery.product_search import (
+    iter_search_patterns,
+    match_patterns,
+    search_rank_patterns,
+)
 from src.agent_platform.grocery.records import (
     CLASSIFICATION_AVAILABLE_NOTE,
     MANY_CHAINS_THRESHOLD,
@@ -63,116 +67,6 @@ MAX_CHAINS = CHAIN_COUNT
 MAX_BASKET_LINES = 30
 MAX_BASKET_LABEL_LENGTH = 60
 
-SEARCH_PATTERN_TEMPLATE = "%{term}%"
-# Pack/unit words vary in the catalogue (יח / יחי / יחידות / units), so exact
-# phrase search often misses real products. These tokens are dropped when
-# building a broader fallback.
-SEARCH_FILLER_TOKENS = frozenset(
-    {
-        "יחידות",
-        "יחידה",
-        "יחי",
-        "יח",
-        "units",
-        "unit",
-        "pack",
-        "pcs",
-        "pc",
-        "liter",
-        "litre",
-        "liters",
-        "litres",
-        "kilogram",
-        "kilograms",
-        "kg",
-    }
-)
-# Remote catalogue names are Hebrew-only. When the model passes Latin product
-# words, expand them to common Hebrew grocery terms before ILIKE search.
-ENGLISH_PHRASE_ALIASES: tuple[tuple[str, str], ...] = (
-    ("thai rice", "אורז תאילנדי"),
-    ("cottage cheese", "קוטג"),
-    ("yellow cheese", "גבינה צהובה"),
-    ("dish soap", "סבון כלים"),
-    ("toilet paper", "נייר טואלט"),
-)
-ENGLISH_WORD_ALIASES: tuple[tuple[str, str], ...] = (
-    ("milk", "חלב"),
-    ("eggs", "ביצים"),
-    ("egg", "ביצים"),
-    ("bread", "לחם"),
-    ("rice", "אורז"),
-    ("thai", "תאילנדי"),
-    ("yogurt", "יוגורט"),
-    ("yoghurt", "יוגורט"),
-    ("cheese", "גבינה"),
-    ("chicken", "עוף"),
-    ("tomatoes", "עגבניות"),
-    ("tomato", "עגבניה"),
-    ("cucumbers", "מלפפונים"),
-    ("cucumber", "מלפפון"),
-    ("bananas", "בננות"),
-    ("banana", "בננה"),
-    ("pasta", "פסטה"),
-    ("spaghetti", "ספגטי"),
-    ("tuna", "טונה"),
-    ("lentils", "עדשים"),
-    ("butter", "חמאה"),
-    ("water", "מים"),
-    ("oil", "שמן"),
-    ("sugar", "סוכר"),
-    ("flour", "קמח"),
-    ("coffee", "קפה"),
-    ("turkish", "טורקי"),
-    ("tea", "תה"),
-    ("salt", "מלח"),
-    ("chocolate", "שוקולד"),
-    ("organic", "אורגני"),
-    ("hummus", "חומוס"),
-    ("tahini", "טחינה"),
-    ("ketchup", "קטשופ"),
-    ("mayonnaise", "מיונז"),
-    ("honey", "דבש"),
-    ("cornflakes", "קורנפלקס"),
-    ("canola", "קנולה"),
-    # Brands, as the catalogue spells them.
-    ("osem", "אסם"),
-    ("tnuva", "תנובה"),
-    ("strauss", "שטראוס"),
-    ("elite", "עלית"),
-    ("tara", "טרה"),
-    ("yotvata", "יטבתה"),
-    ("palmolive", "פלמוליב"),
-    ("bamba", "במבה"),
-    ("bissli", "ביסלי"),
-    ("achla", "אחלה"),
-    ("emek", "עמק"),
-    ("telma", "תלמה"),
-    ("sugat", "סוגת"),
-    ("wissotzky", "ויסוצקי"),
-)
-# Hebrew brand spellings the model makes up, and the catalogue's spelling. Only
-# for spellings no product uses as a word: the correction replaces the query's
-# word. Searching the wrong spelling as well would add false matches, since
-# names are matched on parts of words and without ו and י: "אליט" is found
-# inside "אלטרנטיב" and "קואליטה".
-HEBREW_BRAND_CORRECTIONS: tuple[tuple[str, str], ...] = (
-    ("אליט", "עלית"),
-    ("אלית", "עלית"),
-)
-HEBREW_CHAR_RE = re.compile(r"[\u0590-\u05FF]")
-# Characters that end a word in a product name (PostgreSQL regex class).
-WORD_BOUNDARY = "[^א-תa-zA-Z]"
-LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
-LETTER_RE = re.compile(r"[A-Za-z\u05D0-\u05EA]")
-UNIT_NORMALIZERS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\b(\d+(?:\.\d+)?)\s*l(?:iter|itre)?s?\b", re.IGNORECASE), r"\1 ל"),
-    (re.compile(r"\b(\d+(?:\.\d+)?)\s*kg\b", re.IGNORECASE), r"\1 ק"),
-    (re.compile(r"\b(\d+(?:\.\d+)?)\s*kilograms?\b", re.IGNORECASE), r"\1 ק"),
-    # The catalogue writes grams and millilitres many ways (80ג, 80 גר, 80 גרם,
-    # 750 מל), so only the number is kept.
-    (re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:g|gr|grams?|ml)\b", re.IGNORECASE), r"\1"),
-)
 UNKNOWN_PRODUCT_MESSAGE = (
     "Item code {item_code} is not in grocery.price_comparison. Only products "
     "sold by at least two chains are comparable. Call find_products to get a "
@@ -241,118 +135,6 @@ def with_line_labels(
     return replace(result, lines=lines, missing_items=missing_items)
 
 
-def _token_pattern(token: str) -> str:
-    return SEARCH_PATTERN_TEMPLATE.format(term=token)
-
-
-def build_search_patterns(term: str) -> list[list[str]]:
-    """ILIKE pattern sets for one product query, from specific to broader.
-
-    A product matches a set when its name matches every pattern in it, so the
-    words can come in any order: "ספגטי אסם 500" finds "פסטה ספגטי מס 8 500
-    גרם-אסם". The tool tries each set in turn and stops at the first with
-    results:
-
-    1. every word, in any order;
-    2. without pack/unit filler words (יחידות, units...);
-    3. without Latin words (a brand with no Hebrew alias, "1L");
-    4. the Hebrew words only, without sizes and numbers.
-
-    The exact phrase is not a set of its own: "קפה טורקי עלית" would stop at a
-    55 g pack sold in 3 chains and never reach "קפה טורקי 200 גרם עלית", sold
-    in 10. Names with the exact phrase are listed first instead
-    (search_rank_patterns).
-    """
-
-    sets: list[list[str]] = []
-
-    def add(tokens: list[str]) -> None:
-        # A set of sizes alone ("3%", "500") matches unrelated products.
-        if not any(LETTER_RE.search(token) for token in tokens):
-            return
-        patterns = [_token_pattern(token) for token in tokens]
-        if patterns not in sets:
-            sets.append(patterns)
-
-    tokens = term.split()
-    add(tokens)
-    if len(tokens) > 1:
-        significant = [t for t in tokens if t.casefold() not in SEARCH_FILLER_TOKENS]
-        add(significant)
-        add([t for t in significant if not LATIN_CHAR_RE.search(t)])
-        add([t for t in significant if HEBREW_CHAR_RE.search(t) and len(t) > 1])
-    return sets
-
-
-def search_rank_patterns(patterns: list[str]) -> tuple[str, str, str]:
-    """Regexes for FIND_PRODUCTS_SQL's order: phrase, word starts the name / stands alone.
-
-    The word is the first Hebrew token of the patterns (the product noun:
-    "חלב" in ["%חלב%", "%3%%"]), or the first token when none is Hebrew. A
-    word boundary is any character that is not a Hebrew or Latin letter, so
-    "חלב" stands alone in "חלב 3%" and "שוקולד חלב" but not in "חלבה" or
-    "סחלב". The phrase is all the words together, in the order searched.
-    """
-
-    tokens = [
-        word
-        for pattern in patterns
-        for part in pattern.split("%")
-        for word in part.split()
-    ]
-    hebrew = [token for token in tokens if HEBREW_CHAR_RE.search(token)]
-    word = re.escape((hebrew or tokens or [""])[0])
-    return (
-        " +".join(re.escape(token) for token in tokens),
-        f"^{word}($|{WORD_BOUNDARY})",
-        f"(^|{WORD_BOUNDARY}){word}($|{WORD_BOUNDARY})",
-    )
-
-
-def localize_search_terms(term: str) -> list[str]:
-    """Return search variants: the query, then with Latin words and units in Hebrew.
-
-    Catalogue names are Hebrew, so "milk 3% 1L" also becomes "חלב 3% 1 ל",
-    and "Osem spaghetti" becomes "אסם ספגטי". A Hebrew query with a Latin
-    unit ("חלב 3% 1L") gets the unit translated too. A misspelled Hebrew brand
-    is corrected in every variant.
-    """
-
-    variants: list[str] = []
-
-    def add(candidate: str) -> None:
-        cleaned = " ".join(candidate.split()).strip()
-        if cleaned and cleaned not in variants:
-            variants.append(cleaned)
-
-    for misspelled, spelling in HEBREW_BRAND_CORRECTIONS:
-        term = re.sub(rf"\b{misspelled}\b", spelling, term)
-    add(term)
-    if not LATIN_CHAR_RE.search(term):
-        return variants
-
-    localized = term
-    for pattern, replacement in UNIT_NORMALIZERS:
-        localized = pattern.sub(replacement, localized)
-    for english, hebrew in ENGLISH_PHRASE_ALIASES + ENGLISH_WORD_ALIASES:
-        localized = re.sub(
-            rf"\b{re.escape(english)}\b", hebrew, localized, flags=re.IGNORECASE
-        )
-    add(localized)
-    return variants
-
-
-def iter_search_patterns(term: str) -> list[list[str]]:
-    """Every pattern set to try for a query: each variant's sets, in order."""
-
-    sets: list[list[str]] = []
-    for variant in localize_search_terms(term):
-        for patterns in build_search_patterns(variant):
-            if patterns not in sets:
-                sets.append(patterns)
-    return sets
-
-
 def _to_float(value: Decimal | float | None) -> float | None:
     """Convert a numeric column to a float for the model, keeping None as None."""
 
@@ -411,7 +193,7 @@ def build_grocery_toolset() -> FunctionToolset[AgentDeps]:
         for patterns in iter_search_patterns(term):
             rows = await ctx.deps.database.fetch_all(
                 queries.FIND_PRODUCTS_SQL,
-                (patterns, *search_rank_patterns(patterns), capped),
+                (match_patterns(patterns), *search_rank_patterns(patterns), capped),
             )
             if rows and not first_rows:
                 first_rows = rows

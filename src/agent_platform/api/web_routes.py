@@ -27,6 +27,7 @@ from src.agent_platform.grocery.nearby import (
     price_basket,
     unique_in_order,
 )
+from src.agent_platform.grocery.product_search import search_products_with_prices
 from src.agent_platform.grocery.queries import (
     ALL_STORES_SQL,
     CHEAPEST_CHAIN_SUMMARY_SQL,
@@ -36,12 +37,13 @@ from src.agent_platform.grocery.queries import (
     NEARBY_STORES_SQL,
     PRODUCT_BY_CODE_SQL,
     PRODUCT_NAMES_SQL,
-    SEARCH_PRODUCTS_WITH_PRICES_SQL,
 )
 from src.agent_platform.grocery.records import MANY_CHAINS_THRESHOLD
 
 WEB_DIRECTORY = Path(__file__).resolve().parents[3] / "web"
 OVERVIEW_PATH = "/api/overview"
+# Longer numbers are not barcodes and would not fit the database column.
+MAX_BARCODE_DIGITS = 14
 PRODUCTS_PATH = "/api/products"
 CHAINS_PATH = "/api/chains"
 STORES_PATH = "/api/stores"
@@ -331,15 +333,15 @@ def build_web_router() -> APIRouter:
         q: str = Query(min_length=MIN_QUERY_LENGTH, max_length=MAX_QUERY_LENGTH),
         limit: int = Query(DEFAULT_SEARCH_LIMIT, ge=1, le=MAX_SEARCH_LIMIT),
     ) -> list[ProductPrices]:
-        """Products whose Hebrew or English name contains `q`, or whose barcode is `q`."""
+        """Products by Hebrew or English name, best match first, or the one whose barcode is `q`."""
 
         term = q.strip()
-        pattern = f"%{term}%"
-        code = _barcode_number(term) if term.isdigit() else term
-        rows = await request.app.state.platform.database.fetch_all(
-            SEARCH_PRODUCTS_WITH_PRICES_SQL, (pattern, pattern, code, limit)
-        )
-        return [_product_prices(row) for row in rows]
+        database = request.app.state.platform.database
+        if term.isdecimal() and len(term) <= MAX_BARCODE_DIGITS:
+            row = await database.fetch_one(PRODUCT_BY_CODE_SQL, (_barcode_number(term),))
+            if row is not None:
+                return [_product_prices(row)]
+        return [_product_prices(row) for row in await search_products_with_prices(database, term, limit)]
 
     @router.get(PRODUCT_BY_BARCODE_PATH, response_model=ProductPrices)
     async def product_by_barcode(

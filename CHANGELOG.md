@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- One product search for the web app and the chat
+  (`src/agent_platform/grocery/product_search.py`). The web app used to list the
+  shortest names first and searched English words only as written: "eggs" and
+  "bread" found nothing and "milk" found toffees. Now English groceries are
+  searched by their Hebrew names (then by `item_name_en`), the product itself
+  comes before products that only mention it, and plurals and quote marks
+  match ("חיתולים" and "חיתולי", "קוטג'" and "קוטג"). `scripts/check_product_search.py`
+  checks 50 everyday groceries in both languages against a running app
 - Home page of the web app (`#/`, `web/js/home.js`): why the app exists, what it
   does, how it works, its limits and an icon per chain, with live counts. The app icon and the logo
   open it; the overview moved to `#/overview`. Its food tiles, named in Hebrew and

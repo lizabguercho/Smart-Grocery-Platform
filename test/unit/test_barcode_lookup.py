@@ -17,7 +17,7 @@ SHUFERSAL, RAMI_LEVY = 7290027600007, 7290058140886
 COTTAGE = 7290004127329
 UPC_COLA = 49000050103  # printed as the 12-digit UPC-A 049000050103
 BY_CODE = "WHERE p.item_code = %s"
-SEARCH = "WHERE p.item_name ILIKE %s"
+SEARCH = "translate(p.item_name"
 
 
 def product_row(item_code: int) -> tuple:
@@ -70,15 +70,22 @@ def test_not_a_barcode_is_refused(client, code) -> None:
 
 
 def test_search_by_digits_drops_leading_zeros(client) -> None:
-    client.database.rows[SEARCH] = [product_row(UPC_COLA)]
+    client.database.rows[BY_CODE] = [product_row(UPC_COLA)]
 
     body = client.get("/api/products", params={"q": "049000050103"}).json()
 
     assert [p["item_code"] for p in body] == [UPC_COLA]
-    assert client.database.params_for(SEARCH)[2] == "49000050103"
+    assert client.database.params_for(BY_CODE) == ("49000050103",)
 
 
-def test_search_by_name_is_unchanged(client) -> None:
+def test_a_number_too_long_for_a_barcode_finds_nothing(client) -> None:
+    response = client.get("/api/products", params={"q": "9" * 25})
+
+    assert (response.status_code, response.json()) == (200, [])
+    assert not any(BY_CODE in sql for sql, _ in client.database.executed)
+
+
+def test_search_by_name_trims_the_query(client) -> None:
     client.get("/api/products", params={"q": "  חלב "})
 
-    assert client.database.params_for(SEARCH)[:3] == ("%חלב%", "%חלב%", "חלב")
+    assert client.database.params_for(SEARCH)[0] == ["%חלב%"]

@@ -47,7 +47,7 @@ def client():
         "products_in_many_chains": [OVERVIEW_ROW],
         "considered": SUMMARY_ROWS,
         "refresh_log": [REFRESH_ROW],
-        "item_name_en ILIKE": [PRODUCT_ROW, SINGLE_CHAIN_ROW],
+        "translate(p.item_name": [PRODUCT_ROW, SINGLE_CHAIN_ROW],
     })
     yield test_client
     test_client.__exit__(None, None, None)
@@ -114,7 +114,9 @@ def test_product_search_returns_prices_per_chain(client) -> None:
             "manufacture_name": None, "best_price": None, "prices": [],
         },
     ]
-    assert client.database.params_for("item_name_en ILIKE") == ("%milk%", "%milk%", "milk", 30)
+    params = client.database.params_for("translate(p.item_name")
+    assert params[0] == ["%חלב%"]
+    assert params[-1] == 30
 
 
 def test_product_search_rejects_a_one_letter_query(client) -> None:
