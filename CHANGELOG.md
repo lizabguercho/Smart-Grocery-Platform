@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Home page of the web app (`#/`, `web/js/home.js`): why the app exists, what it
+  does, how it works, its limits and an icon per chain, with live counts. The app icon and the logo
+  open it; the overview moved to `#/overview`. Its food tiles, named in Hebrew and
+  English, and its search box open the price comparison
+- New look: herb green, terracotta, gold and cream, painted-tile patterns, and a
+  smiling basket as logo and app icon. Fonts (Rubik, Secular One, Fredoka) come
+  from Google Fonts, with system fonts as fallback
+
 - Admin page monitoring. **Server**: the home PC's scheduled tasks (next and
   last run, result), the last line of each log, free disk space, reported by
   `update.ps1` into `grocery.host_status`. **Refresh data…** button: says which
