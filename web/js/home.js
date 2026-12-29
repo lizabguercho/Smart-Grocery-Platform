@@ -3,8 +3,8 @@
 import { drawing } from "./art.js";
 
 const HERO = {
-  title: "Same tomato, better price",
-  hebrew: "אותה עגבנייה, מחיר טוב יותר",
+  title: "Your basket, for less",
+  hebrew: "אותו סל, פחות כסף",
   lead: "Compare prices in eleven Israeli supermarket chains.",
 };
 // The wall of tiles next to the headline: foods (they search for `query`, or else the Hebrew name) and painted tiles.
