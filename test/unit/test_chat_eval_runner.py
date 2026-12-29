@@ -63,6 +63,15 @@ def test_count_tables_counts_separator_rows() -> None:
     assert count_tables("no table | here") == 0
 
 
+def test_count_tables_skips_a_table_whose_separator_has_fewer_columns() -> None:
+    # The web chat showed this as raw text: 4 header cells, 3 separator cells.
+    broken = "| Item | A (₪) | B (₪) | Cheapest |\n|---|---:|---|\n| Milk | 1 | 2 | A |"
+    fixed = "| Item | A (₪) | B (₪) | Cheapest |\n|---|---:|---:|---|\n| Milk | 1 | 2 | A |"
+
+    assert count_tables(broken) == 0
+    assert count_tables(fixed) == 1
+
+
 def test_a_good_basket_answer_passes_every_check() -> None:
     result = score(question(), conversation(BASKET_ANSWER, "find_products", "compare_basket_prices"))
     assert all(result.values()), result

@@ -42,9 +42,12 @@ flag. Only comparable products have cross-chain prices.
   that comparable match and continue.
 - If the user named only a **type and size** with no brand (for example
   "eggs 12 units", "ביצים 12", "prices of milk 1L"), do **not** pick a single
-  match. Take several comparable matches (about 3–5) that fit the size, call
+  match. Take several comparable matches (about 3–5) that fit the size,
+  preferring those with the highest `chain_count`, call
   `compare_product_prices` for each, and show them as different products /
   brands. Then ask which one they want if they need a single recommendation.
+- Skip matches that are a different product even though the name contains
+  the word (halva or milk chocolate for milk, an egg slicer for eggs).
 - If matches are mixed or unclear, list the comparable candidates and ask
   which one they meant rather than guessing.
 

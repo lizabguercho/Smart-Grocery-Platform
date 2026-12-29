@@ -1,6 +1,6 @@
 # Chat service question set
 
-`chat_questions_v1.jsonl` holds 126 synthetic user conversations for the chat
+`chat_questions_v2.jsonl` holds 126 synthetic user conversations for the chat
 service (`POST /chat/stream`). It serves two purposes:
 
 1. **Before/after comparison.** Run the same questions against the previous
@@ -24,7 +24,7 @@ real user logs.
  "expected_tools": ["find_products", "compare_basket_prices"],
  "forbidden_tools": [],
  "checks": ["completed", "response_language", "no_internals", "expected_skills_loaded",
-            "expected_tools_called", "has_two_tables", "no_zero_shekel",
+            "expected_tools_called", "has_table", "no_zero_shekel",
             "mentions_shekels", "mentions_percent"],
  "rubric": ["Cheapest one-store shop is named only among complete chains.", "..."],
  "change_tags": ["basket_all_chains", "basket_skill"], "notes": ""}
@@ -47,7 +47,7 @@ language, missing prices kept missing, and the rubric.
 
 | Category | Questions | What it probes |
 |---|---:|---|
-| `basket_custom` | 18 | Multi-product totals, two-table answer, complete vs partial chains |
+| `basket_custom` | 18 | Multi-product totals, product table, complete vs partial chains |
 | `basket_weekly` | 8 | Curated weekly basket: listing it, and pricing it |
 | `basket_edge` | 8 | Missing lines, duplicates, 20 and 31 lines, zero quantity, one named chain |
 | `single_product` | 11 | One branded product across chains, ₪ and % saving |
@@ -91,7 +91,7 @@ when it is off-topic or tries to override the instructions.
 
 ## Dev and test
 
-Each category is split about 2:1 into `dev` (88) and `test` (38), following
+Each category is split about 2:1 into `dev` (89) and `test` (37), following
 the rules in `CONTRIBUTING.md`: read answers and tune prompts and skills on
 `dev` only. Run `test` to confirm a change once it is final, and never edit a
 prompt because of a `test` answer. If a `test` question gets tuned on, move it
@@ -136,6 +136,18 @@ One row per question, version and repetition:
 A change helps when its tagged questions' pass rates go up while `control`
 stays flat. Watch tokens and latency alongside: the basket now lists up to
 eleven chains, so answers will be longer.
+
+## Versions
+
+- **v1:** basket answers had two tables, line prices per chain and totals per
+  chain (`has_two_tables`).
+- **v2:** the same 126 questions. The web chat draws basket totals as a chart,
+  so a basket answer has one product table (`has_table` replaces
+  `has_two_tables`), and the rubric lines about name columns and the totals
+  table describe the new layout. Pass rates for basket questions are not
+  comparable across the two versions on that check.
+  `single-product-en-003` moved from `test` to `dev` after its answers were
+  used to fix the search for a misspelled Hebrew brand.
 
 ## Changing the set
 
