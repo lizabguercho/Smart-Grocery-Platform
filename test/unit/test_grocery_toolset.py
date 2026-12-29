@@ -13,9 +13,13 @@ from src.agent_platform.grocery.grocery_toolset import (
     MAX_SEARCH_LIMIT,
     BasketItemInput,
     build_grocery_toolset,
+)
+from src.agent_platform.grocery.product_search import (
     build_search_patterns,
     iter_search_patterns,
     localize_search_terms,
+    match_patterns,
+    search_products_with_prices,
     search_rank_patterns,
 )
 from src.agent_platform.grocery.records import NO_CLASSIFICATION_DATA_NOTE
@@ -86,7 +90,7 @@ def test_build_search_patterns_do_not_stop_at_the_exact_phrase() -> None:
     sets = build_search_patterns("קפה טורקי עלית")
 
     assert sets == [["%קפה%", "%טורקי%", "%עלית%"]]
-    assert search_rank_patterns(sets[0])[0] == "קפה +טורקי +עלית"
+    assert search_rank_patterns(sets[0])[1] == "קפה +טורקי +עלית"
 
 
 def test_build_search_patterns_never_search_sizes_alone() -> None:
@@ -211,9 +215,9 @@ async def test_find_products_ranks_by_the_searched_word(toolset) -> None:
 
     await call(toolset, "find_products", database, name_query="חלב 3%")
 
-    patterns, phrase, starts, alone, _limit = database.params_for(FIND_PRODUCTS)
+    patterns, alone, phrase, starts, _limit = database.params_for(FIND_PRODUCTS)
     assert patterns == ["%חלב%", "%3%%"]
-    assert (phrase, starts, alone) == search_rank_patterns(patterns)
+    assert (alone, phrase, starts) == search_rank_patterns(patterns)
 
 
 @pytest.mark.parametrize(
@@ -232,14 +236,14 @@ def test_search_rank_patterns_tell_a_whole_word_from_part_of_one(
     name: str, starts: bool, alone: bool
 ) -> None:
     # PostgreSQL's ~* uses these regexes; Python's re reads them the same way.
-    _, start_regex, word_regex = search_rank_patterns(["%חלב%"])
+    word_regex, _, start_regex = search_rank_patterns(["%חלב%"])
 
     assert bool(re.search(start_regex, name, re.IGNORECASE)) is starts
     assert bool(re.search(word_regex, name, re.IGNORECASE)) is alone
 
 
 def test_search_rank_patterns_use_the_first_hebrew_word() -> None:
-    _, start_regex, _ = search_rank_patterns(["%Tnuva%", "%חלב%", "%3%%"])
+    _, _, start_regex = search_rank_patterns(["%Tnuva%", "%חלב%", "%3%%"])
 
     assert start_regex.startswith("^חלב")
 
@@ -250,7 +254,7 @@ async def test_find_products_trims_the_search_term(toolset) -> None:
 
     await call(toolset, "find_products", database, name_query="  milk  ")
 
-    assert database.params_for(FIND_PRODUCTS)[0] == ["%milk%"]
+    assert database.params_for(FIND_PRODUCTS)[0] == ["%חלב%"]
 
 
 @pytest.mark.anyio
@@ -997,3 +1001,52 @@ async def test_compare_basket_prices_too_large_asks_the_user_instead_of_splittin
     message = str(error.value)
     assert "30 products" in message
     assert "do not split" in message
+
+
+@pytest.mark.parametrize(
+    ("query", "name", "alone"),
+    [
+        ("חיתולים", "חיתולי לילה האגיס מידה 3", True),
+        ("חיתולים", "חול חתולים קריסטל 3.8 ל", False),
+        ("בננות", "בננה ציפס 200 גרם", True),
+        ("בננות", "אטריות בינוניות 400 גרם", False),
+        ("קוטג'", "קוטג 5% 250 גרם", True),
+        ("קוטג", "קוטג' תנובה 9%", True),
+    ],
+)
+def test_ranking_knows_plurals_and_optional_quote_marks(query: str, name: str, alone: bool) -> None:
+    word_regex, _, _ = search_rank_patterns([f"%{query}%"])
+
+    assert bool(re.search(word_regex, name)) is alone
+
+
+def test_match_patterns_shorten_plurals_only_when_enough_letters_remain() -> None:
+    assert match_patterns(["%חיתולים%", "%3%"]) == ["%חיתול%", "%3%"]
+    assert match_patterns(["%מלפפונים%"]) == ["%מלפפו_%"]
+    # "ביצ" without י would find onions, "בצל".
+    assert match_patterns(["%ביצים%", "%חלב%"]) == ["%ביצים%", "%חלב%"]
+
+
+def test_an_english_query_is_searched_in_hebrew_first() -> None:
+    assert iter_search_patterns("milk")[:2] == [["%חלב%"], ["%milk%"]]
+    assert iter_search_patterns("olive oil")[0] == ["%שמן%", "%זית%"]
+
+
+def test_a_generic_word_is_dropped_only_next_to_two_others() -> None:
+    assert ["%פלמוליב%", "%לימון%", "%כלים%"] in iter_search_patterns("Palmolive lemon dish soap")
+    assert ["%כלים%"] not in iter_search_patterns("dish soap")
+
+
+@pytest.mark.anyio
+async def test_web_search_fills_the_list_and_ends_with_english_names() -> None:
+    class Database(FakeGroceryDatabase):
+        async def fetch_all(self, sql: str, params=()) -> list:
+            self.executed.append((sql, tuple(params)))
+            if "item_name_en ~*" in sql:
+                return [(1,), (3,)]
+            return [(1,), (2,)] if params[0] == ["%חלב%"] else []
+
+    database = Database(rows={})
+
+    assert await search_products_with_prices(database, "milk", 30) == [(1,), (2,), (3,)]
+    assert database.executed[-1][1] == ([r"\mmilk"], 30)

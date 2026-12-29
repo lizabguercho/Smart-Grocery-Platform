@@ -14,17 +14,34 @@ legacy; the tools use neither.
 
 from __future__ import annotations
 
+# Letters and marks that Hebrew spelling adds or drops in the same word, so names
+# and patterns are compared without them: the model writes "אוסם" for the
+# catalogue's "אסם", and stores write both "קוטג'" and "קוטג".
+_OPTIONAL_CHARACTERS = "'וי`\"׳״'''"
+
 # Parameters: ILIKE patterns (a name must match all of them, in any order),
-# "whole phrase" regex, "word starts the name" regex, "whole word" regex (all
+# "whole word" regex, "whole phrase" regex, "word starts the name" regex (all
 # from search_rank_patterns), limit. ILIKE finds every name containing the
-# words; the order puts the product the user most likely meant first:
-# comparable products, then names with the words together as searched ("שמן
-# זית" before canola oil by the brand "עץ הזית"), then names where the word
-# stands alone (starting the name first), then products sold in more chains.
-# Names and patterns are compared without ו and י, which Hebrew spelling adds
-# or drops in the same word: the model writes "אוסם" for the catalogue's
-# "אסם". Without this order, "חלב" (milk) listed halva and "ביצים" (eggs) an
-# egg slicer first, as the shortest names.
+# words; the order puts the product the user most likely meant first: names
+# where the word stands alone, spelled as searched (milk before "חלבה" halva,
+# diapers before cat litter, "חתולים"), then comparable products, then names
+# with the words together ("שמן זית" before canola oil by the brand "עץ הזית"),
+# then names starting with the word, then products sold in more chains.
+_MATCH_AND_RANK_NAMES = f"""
+WHERE translate(p.item_name, {_OPTIONAL_CHARACTERS}, '') ILIKE ALL(
+    ARRAY(SELECT translate(term, {_OPTIONAL_CHARACTERS}, '') FROM unnest(%s::text[]) AS term)
+)
+ORDER BY
+    (p.item_name ~* %s) DESC,
+    (pc.item_code IS NOT NULL) DESC,
+    (p.item_name ~* %s) DESC,
+    (p.item_name ~* %s) DESC,
+    pc.chain_count DESC NULLS LAST,
+    length(p.item_name),
+    p.item_name
+LIMIT %s
+"""
+
 FIND_PRODUCTS_SQL = """
 SELECT
     p.item_code,
@@ -35,22 +52,7 @@ SELECT
 FROM grocery.products AS p
 LEFT JOIN grocery.price_comparison AS pc
     ON pc.item_code = p.item_code
-WHERE translate(p.item_name, 'וי', '') ILIKE ALL(
-    ARRAY(SELECT translate(term, 'וי', '') FROM unnest(%s::text[]) AS term)
-)
-ORDER BY
-    (pc.item_code IS NOT NULL) DESC,
-    (translate(p.item_name, 'וי', '') ~* translate(%s, 'וי', '')) DESC,
-    CASE
-        WHEN p.item_name ~* %s THEN 0
-        WHEN p.item_name ~* %s THEN 1
-        ELSE 2
-    END,
-    pc.chain_count DESC NULLS LAST,
-    length(p.item_name),
-    p.item_name
-LIMIT %s
-"""
+""" + _MATCH_AND_RANK_NAMES
 
 COMPARE_PRODUCT_PRICES_SQL = """
 SELECT
@@ -198,11 +200,13 @@ LEFT JOIN grocery.price_comparison AS pc
     ON pc.item_code = p.item_code
 """
 
-SEARCH_PRODUCTS_WITH_PRICES_SQL = _PRODUCT_WITH_PRICES_SELECT + """
-WHERE p.item_name ILIKE %s
-   OR p.item_name_en ILIKE %s
-   OR p.item_code::text = %s
-ORDER BY (pc.item_code IS NOT NULL) DESC, length(p.item_name), p.item_name
+# Same parameters and order as FIND_PRODUCTS_SQL.
+SEARCH_PRODUCTS_WITH_PRICES_SQL = _PRODUCT_WITH_PRICES_SELECT + _MATCH_AND_RANK_NAMES
+
+# Parameters: regexes that each match the start of a word, limit.
+SEARCH_ENGLISH_NAMES_SQL = _PRODUCT_WITH_PRICES_SELECT + """
+WHERE p.item_name_en ~* ALL(%s::text[])
+ORDER BY (pc.item_code IS NOT NULL) DESC, pc.chain_count DESC NULLS LAST, length(p.item_name_en), p.item_name
 LIMIT %s
 """
 
