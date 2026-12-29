@@ -1,11 +1,11 @@
 {
   "name": "Smart Grocery",
   "short_name": "Grocery",
-  "description": "Compare grocery prices across Shufersal, Rami Levy and Victory.",
+  "description": "Compare grocery prices across eleven Israeli supermarket chains, and find the cheapest store near you.",
   "start_url": "/#/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#1f7a4d",
+  "background_color": "#dde5c4",
   "theme_color": "#ffffff",
   "icons": [
     { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },

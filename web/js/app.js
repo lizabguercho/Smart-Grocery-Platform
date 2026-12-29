@@ -1,11 +1,13 @@
-// Smart Grocery web app: three pages behind hash routes, plain ES modules, no build step (like Ezri).
-//   #/         Overview: database size, how often each chain is cheapest, when prices were loaded
+// Smart Grocery web app: pages behind hash routes, plain ES modules, no build step (like Ezri).
+//   #/         Home: what the app does and why (home.js)
+//   #/overview Overview: database size, how often each chain is cheapest, when prices were loaded
 //   #/compare  Search a product (or scan its barcode), see its price in each chain, add it to the basket
 //   #/nearby   The basket priced in every store around you, ranked, on a map
 //   #/chat     The assistant (the chat service's /chat/stream)
 //   #/admin    Database health and data refreshes, live (admin.js)
 
 import { adminPage, stopAdmin } from "./admin.js";
+import { homePage } from "./home.js";
 import { isStoreLabel, openScanner } from "./scanner.js";
 
 const app = document.getElementById("app");
@@ -116,6 +118,7 @@ async function overviewPage() {
 
 // ---------------------------------------------------------------- compare
 let lastSearch = "";
+function searchFor(text) { lastSearch = text; location.hash = "#/compare"; }
 function comparePage() {
   const results = h("div", {});
   const input = h("input", { type: "search", placeholder: "Search a product, in Hebrew or English, or a barcode", value: lastSearch, dir: "auto", autofocus: true });
@@ -678,7 +681,8 @@ async function stream(message, sendButton) {
 
 // ---------------------------------------------------------------- router
 const ROUTES = {
-  "": ["overview", overviewPage], compare: ["compare", comparePage], nearby: ["nearby", nearbyPage], chat: ["chat", chatPage],
+  "": ["home", () => homePage(app, h, getJson, loadChains, searchFor)], overview: ["overview", overviewPage],
+  compare: ["compare", comparePage], nearby: ["nearby", nearbyPage], chat: ["chat", chatPage],
   admin: ["admin", (parts) => adminPage(app, h, parts[1] === "run" ? Number(parts[2]) : null)],
 };
 function route() {

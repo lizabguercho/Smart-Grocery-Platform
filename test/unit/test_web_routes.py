@@ -123,6 +123,8 @@ def test_product_search_rejects_a_one_letter_query(client) -> None:
 
 def test_static_files_are_served(client) -> None:
     assert client.get("/js/app.js").status_code == 200
+    assert client.get("/js/home.js").status_code == 200
+    assert client.get("/js/art.js").status_code == 200
     assert client.get("/manifest.webmanifest").status_code == 200
 
 
