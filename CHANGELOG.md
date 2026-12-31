@@ -9,6 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The best place to buy near you (web app). Compare prices now asks which product you
+  mean, in a short scrolling list narrowed by size, fat and type
+  (`src/agent_platform/grocery/product_options.py`), then shows the best, closest and
+  cheapest shop, each chain's best price and a map. Without a location it shows the
+  usual price in each chain. A farther shop is "best" only if it saves ₪1 or more for
+  each extra km (`web/js/best-place.js`), and a shop without an exact location never
+  is. One product has its own link (`#/product/…`), and the table of all chains stays
+  behind a link
+- My basket (`#/basket`): what you chose, with pictures, and the best shop near you for
+  all of it, with each product's price there. Loose produce counts whichever grower's
+  barcode a shop sells. On phones it takes Overview's place in the tab bar
+- Product pictures from Open Food Facts (CC BY-SA), where it has one, in the product
+  list, the basket, the scanner and the table of all chains. The app fetches and keeps
+  them itself (`/api/products/{code}/picture`, `src/agent_platform/grocery/pictures.py`)
+  and uses the public backup when their picture server fails. The loader saves which
+  products have one: run it once after this update (deploy/home-server/README.md)
+- Drawings for 40 kinds of loose fruit and vegetables, which have no barcode of their own
+  and so no photo, in the colour of the variety (`web/js/produce.js`)
+- Searching for a fruit or vegetable lists the fresh ones first, with every chain's price.
+  They were missing: loose produce has a barcode per grower or chain, so it lost to jars and
+  spices and mostly had no price. A chain that uses the same in-store barcode for something
+  else no longer counts (`src/agent_platform/grocery/fresh_produce.py`). Fruit names such as
+  "peach", "plum" and "kiwi" also work in English
+- An Add button beside every product, and the total in My basket: at the shop it sends you
+  to, or at usual prices when no location is set
+- When the browser blocks the location, the app says how to allow it
+- Loose produce sold by weight under a barcode per grower is one product in the
+  results (`src/agent_platform/grocery/same_product.py`, new `per_kilogram` and
+  `same_product` fields in `/api/products`)
 - Supermarket logos in the web app, next to each chain's name (`web/js/chains.js`,
   sources in `web/icons/chains/README.md`)
 - One product search for the web app and the chat

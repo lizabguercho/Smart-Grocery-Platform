@@ -30,8 +30,8 @@ const WHY = [
   "“Which supermarket is cheapest?” has no single answer. It depends on what you buy and where you live, so the app compares your basket in the stores near you.",
 ];
 const FEATURES = [
-  { art: "tomato", title: "Compare prices", text: "Search a product in Hebrew or English, or scan its barcode, and see its price in each chain.", href: "#/compare", action: "Search a product" },
-  { art: "olives", title: "Find the cheapest store nearby", text: "Build a basket and see what it costs in the stores around you, ranked and on a map.", href: "#/nearby", action: "See stores near you" },
+  { art: "tomato", title: "Compare prices", text: "Search a product in Hebrew or English, or scan its barcode, and see the best place to buy it near you.", href: "#/compare", action: "Search a product" },
+  { art: "olives", title: "Know where to go", text: "Fill your basket and see the best store near you for all of it, or compare every store on a map.", href: "#/basket", action: "Open my basket" },
   { art: "coffee", title: "Ask the assistant", text: "Ask in Hebrew or English, such as “Where is 3% milk cheapest?”. Answers come from the same price data.", href: "#/chat", action: "Ask a question" },
   { art: "watermelon", title: "See the big picture", text: "Check how often each chain has the lowest price, and how many products are compared.", href: "#/overview", action: "Open the overview" },
 ];

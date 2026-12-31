@@ -75,7 +75,7 @@ def test_search_by_digits_drops_leading_zeros(client) -> None:
     body = client.get("/api/products", params={"q": "049000050103"}).json()
 
     assert [p["item_code"] for p in body] == [UPC_COLA]
-    assert client.database.params_for(BY_CODE) == ("49000050103",)
+    assert client.database.params_for(BY_CODE) == (49000050103,)
 
 
 def test_a_number_too_long_for_a_barcode_finds_nothing(client) -> None:

@@ -27,3 +27,6 @@ CREATE TABLE IF NOT EXISTS grocery.product_external_data (
     CONSTRAINT product_external_data_product_fk
         FOREIGN KEY (item_code) REFERENCES grocery.products(item_code)
 );
+
+-- Address of a small front picture at the source. The pictures are under CC BY-SA: credit the source.
+ALTER TABLE grocery.product_external_data ADD COLUMN IF NOT EXISTS image_url TEXT;

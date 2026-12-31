@@ -104,6 +104,8 @@ def test_product_search_returns_prices_per_chain(client) -> None:
         {
             "item_code": 7290000000001, "item_name": "חלב 3%", "item_name_en": "Milk 3%",
             "manufacture_name": "Tnuva", "best_price": 6.5,
+            "per_kilogram": False, "same_product": None, "only_in_chains": None, "size": None, "size_order": 0,
+            "fat_percent": None, "kinds": [], "image_url": None,
             "prices": [
                 {"chain": "shufersal", "price": 6.9},
                 {"chain": "rami_levy", "price": 6.5},
@@ -113,11 +115,47 @@ def test_product_search_returns_prices_per_chain(client) -> None:
         {
             "item_code": 7290000000002, "item_name": "לחם", "item_name_en": None,
             "manufacture_name": None, "best_price": None, "prices": [],
+            "per_kilogram": False, "same_product": None, "only_in_chains": None, "size": None, "size_order": 0,
+            "fat_percent": None, "kinds": [], "image_url": None,
         },
     ]
     params = client.database.params_for("translate(p.item_name")
     assert params[0] == ["%חלב%"]
     assert params[-1] == 30
+
+
+def test_product_search_marks_the_same_loose_product_from_different_growers() -> None:
+    def row(code: int, name: str) -> tuple:
+        return (code, name, None, None, Decimal("15.90"), [[7290027600007, 15.9]])
+
+    test_client = client_for({
+        "product_chain_names": [],
+        "translate(p.item_name": [
+            row(1, "עגבניה מגי טעם ישראלי"), row(2, "עגבניות מגי"), row(3, "עגבניות מגי קופסא 1300 ג"),
+        ],
+        "p.unit_qty": [
+            (1, "קילוגרם", "1 קילוגרם", True, Decimal(1), None),
+            (2, "לא ידוע", "קילוגרם", True, Decimal(1), None),
+            (3, "גרם", "100 גרם", False, Decimal(1300), "https://images.openfoodfacts.org/a.jpg"),
+        ],
+    })
+    try:
+        first, second, box = test_client.get("/api/products", params={"q": "עגבניה"}).json()
+    finally:
+        test_client.close()
+
+    assert first["per_kilogram"] and second["per_kilogram"]
+    assert first["same_product"] == second["same_product"] is not None
+    assert box["per_kilogram"] is False and box["same_product"] is None
+    assert first["size"] is None, "loose produce is priced per kilogram, it has no pack size"
+    assert (box["size"], box["image_url"]) == ("1.3 kg", "/api/products/3/picture")
+
+
+def test_product_without_a_picture_is_not_found(client) -> None:
+    answer = client.get("/api/products/7290000000001/picture")
+    assert answer.status_code == 404
+    assert answer.headers["cache-control"] == "no-store"
+    assert client.get("/api/products/0/picture").status_code == 422
 
 
 def test_product_search_rejects_a_one_letter_query(client) -> None:

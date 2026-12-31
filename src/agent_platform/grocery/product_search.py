@@ -12,6 +12,16 @@ from collections.abc import Sequence
 from typing import Any, Protocol
 
 from src.agent_platform.grocery import queries
+from src.agent_platform.grocery.fresh_produce import (
+    FRESH_PRICE_DAYS,
+    fresh_first,
+    fresh_produce_search,
+    price_where_named_so,
+)
+
+# Fresh produce fills at most this share of the web app's list; packaged products get the rest.
+FRESH_SHARE = 2 / 3
+MAX_FRESH_ROWS = 200
 
 SEARCH_PATTERN_TEMPLATE = "%{term}%"
 # Pack/unit words vary in the catalogue (יח / יחי / יחידות / units), so exact
@@ -101,6 +111,22 @@ ENGLISH_PHRASE_ALIASES: tuple[tuple[str, str], ...] = (
     ("french fries", "צ'יפס"),
     ("potato chips", "תפוצ'יפס"),
     ("cherry tomatoes", "עגבניות שרי"),
+    ("cherry tomato", "עגבניות שרי"),
+    ("black pepper", "פלפל שחור"),
+    ("hot pepper", "פלפל חריף"),
+    ("hot peppers", "פלפל חריף"),
+    ("red pepper", "פלפל אדום"),
+    ("red peppers", "פלפל אדום"),
+    ("yellow pepper", "פלפל צהוב"),
+    ("green pepper", "פלפל ירוק"),
+    ("orange pepper", "פלפל כתום"),
+    ("red onion", "בצל אדום"),
+    ("red onions", "בצל אדום"),
+    ("red cabbage", "כרוב אדום"),
+    ("butternut squash", "דלורית"),
+    ("green grapes", "ענבים ירוקים"),
+    ("red grapes", "ענבים אדומים"),
+    ("black grapes", "ענבים שחורים"),
     ("dish soap", "סבון כלים"),
     ("hand soap", "סבון ידיים"),
     ("laundry detergent", "אבקת כביסה"),
@@ -229,6 +255,38 @@ ENGLISH_WORD_ALIASES: tuple[tuple[str, str], ...] = (
     ("parsley", "פטרוזיליה"),
     ("apples", "תפוחים"),
     ("apple", "תפוח"),
+    ("pumpkin", "דלעת"),
+    ("butternut", "דלורית"),
+    ("beet", "סלק"),
+    ("beets", "סלק"),
+    ("beetroot", "סלק"),
+    ("pears", "אגס"),
+    ("grape", "ענבים"),
+    ("clementine", "קלמנטינה"),
+    ("clementines", "קלמנטינה"),
+    ("mandarin", "קלמנטינה"),
+    ("mandarins", "קלמנטינה"),
+    ("grapefruit", "אשכולית"),
+    ("pomelo", "פומלה"),
+    ("lime", "ליים"),
+    ("limes", "ליים"),
+    ("peaches", "אפרסק"),
+    ("nectarine", "נקטרינה"),
+    ("nectarines", "נקטרינה"),
+    ("apricot", "משמש"),
+    ("apricots", "משמש"),
+    ("plum", "שזיף"),
+    ("plums", "שזיף"),
+    ("cherry", "דובדבן"),
+    ("cherries", "דובדבן"),
+    ("persimmon", "אפרסמון"),
+    ("persimmons", "אפרסמון"),
+    ("kiwi", "קיווי"),
+    ("mangoes", "מנגו"),
+    ("mangos", "מנגו"),
+    ("avocados", "אבוקדו"),
+    ("pineapples", "אננס"),
+    ("zucchinis", "קישוא"),
     ("oranges", "תפוזים"),
     ("orange", "תפוז"),
     ("lemons", "לימון"),
@@ -561,9 +619,15 @@ async def search_products_with_prices(database: ProductDatabase, term: str, limi
 
     Unlike the chat tool, which stops at the first pattern set that finds a
     comparable product, the list is filled up with the broader sets' products.
+    A search for a fruit or vegetable starts with the fresh ones.
     """
 
     found: dict[int, tuple[Any, ...]] = {}
+    fresh = fresh_produce_search(localize_search_terms(term))
+    if fresh:
+        rows = await database.fetch_all(queries.SEARCH_FRESH_PRODUCE_SQL, (FRESH_PRICE_DAYS, *fresh, MAX_FRESH_ROWS))
+        named = [row for row in map(price_where_named_so, rows) if row]
+        found = {row[0]: row for row in fresh_first(named, max(1, round(limit * FRESH_SHARE)))}
     for patterns in iter_search_patterns(term):
         rows = await database.fetch_all(
             queries.SEARCH_PRODUCTS_WITH_PRICES_SQL, (match_patterns(patterns), *search_rank_patterns(patterns), limit)
@@ -577,3 +641,13 @@ async def search_products_with_prices(database: ProductDatabase, term: str, limi
         for row in await database.fetch_all(queries.SEARCH_ENGLISH_NAMES_SQL, (words, limit)):
             found.setdefault(row[0], row)
     return list(found.values())[:limit]
+
+
+async def product_by_code(database: ProductDatabase, item_code: int) -> tuple[Any, ...] | None:
+    """The product with this barcode; fresh produce with the prices of every chain that sells it."""
+
+    rows = await database.fetch_all(queries.PRODUCT_BY_CODE_SQL, (item_code,))
+    if rows and fresh_produce_search([rows[0][1] or ""]):
+        fresh = await database.fetch_all(queries.FRESH_PRODUCE_BY_CODE_SQL, (FRESH_PRICE_DAYS, item_code))
+        return (price_where_named_so(fresh[0]) if fresh else None) or rows[0]
+    return rows[0] if rows else None
