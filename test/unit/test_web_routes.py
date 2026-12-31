@@ -132,6 +132,16 @@ def test_static_files_are_served(client) -> None:
     assert client.get("/manifest.webmanifest").status_code == 200
 
 
+@pytest.mark.parametrize("path", ["/", "/js/app.js", "/css/styles.css", "/manifest.webmanifest"])
+def test_browsers_check_for_a_newer_file_after_an_update(client, path: str) -> None:
+    first = client.get(path)
+    assert first.headers["cache-control"] == "no-cache"
+
+    again = client.get(path, headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304
+    assert again.headers["cache-control"] == "no-cache"
+
+
 def test_every_chain_has_a_logo_file(client) -> None:
     chains_js = client.get("/js/chains.js").text
     logo_files = dict(re.findall(r'(\w+): "([\w.]+\.(?:svg|png))"', chains_js))

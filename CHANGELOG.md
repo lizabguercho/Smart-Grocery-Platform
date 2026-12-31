@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The installed web app could show the old version for hours after an update. Browsers
+  now check for newer files each time (`Cache-Control: no-cache`)
 - Mahsanei HaShuk's full price load failed every batch: a few of its items
   have barcodes that are not numbers (`S2S5S7G9J7H2`, `5ץ99`, `*`), and one
   such row made PostgreSQL reject the whole batch. Rows whose item code is
