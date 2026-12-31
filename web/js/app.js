@@ -7,6 +7,7 @@
 //   #/admin    Database health and data refreshes, live (admin.js)
 
 import { adminPage, stopAdmin } from "./admin.js";
+import { chainColor, chainLogo } from "./chains.js";
 import { homePage } from "./home.js";
 import { isStoreLabel, openScanner } from "./scanner.js";
 
@@ -14,7 +15,6 @@ const app = document.getElementById("app");
 // Chains come from the server (/api/chains), in display order. Each slug has a colour in styles.css.
 let chainsPromise = null;
 const loadChains = () => (chainsPromise ??= getJson("/api/chains").catch((e) => { chainsPromise = null; throw e; }));
-const chainColor = (slug) => `var(--${slug.replaceAll("_", "-")}, var(--muted))`;
 const SUGGESTIONS = [
   "Which chain is cheapest overall?",
   "Compare the price of Tnuva milk 3%",
@@ -97,7 +97,7 @@ async function overviewPage() {
   const ranked = [...o.cheapest].sort((a, b) => pct(b.best_or_tied, b.products_priced) - pct(a.best_or_tied, a.products_priced));
   const wins = ranked.length
     ? h("div", { class: "wins" },
-        ...ranked.map((c) => h("div", { class: "win" }, h("span", {}, c.name),
+        ...ranked.map((c) => h("div", { class: "win" }, h("span", { class: "chain-label" }, chainLogo(h, c.slug), c.name),
           h("div", { class: "bar" }, h("i", { style: `width:${pct(c.best_or_tied, c.products_priced)}%;background:${chainColor(c.slug)}` })),
           h("span", { class: "pct" }, `${pct(c.best_or_tied, c.products_priced)}%`))),
         h("div", { class: "small muted" },
@@ -164,7 +164,7 @@ function priceTable(rows, chains) {
       })), nearbyRow);
   }
   return h("div", { class: "card table-wrap", style: "padding:0" }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", {}, "Product"), ...columns.map((c) => h("th", { class: "num" }, c.name)))), body));
+    h("thead", {}, h("tr", {}, h("th", {}, "Product"), ...columns.map((c) => h("th", { class: "num" }, chainLogo(h, c.slug), h("div", {}, c.name))))), body));
 }
 
 // One product's price in each store around you (needs a location, set on the Nearby page).
@@ -187,7 +187,7 @@ async function toggleProductNearby(product, row) {
       ? h("div", { class: "store-prices" }, h("div", { class: "small muted" },
           `${plural(data.stores.length, "store", "stores")} within ${fmtRadius(place.radius)} of ${place.label}, cheapest first`),
         ...data.stores.slice(0, 12).map((s, i) => h("div", { class: "store-price" },
-          chainDot(s.store), h("span", { dir: "auto" }, storeLabel(s.store)),
+          chainDot(s.store), chainLogo(h, s.store.chain, "small"), h("span", { dir: "auto" }, storeLabel(s.store)),
           h("span", { class: "muted small" }, km(s.store)),
           h("b", { class: i === 0 ? "best-text" : "" }, price(s.price)))))
       : h("div", { class: "small muted" }, `No store within ${fmtRadius(place.radius)} of ${place.label} lists this product.`));
@@ -314,7 +314,7 @@ function nearbyPage() {
       h("button", { class: hidden.has(c.slug) ? "chip off" : "chip on", "aria-pressed": String(!hidden.has(c.slug)),
         title: hidden.has(c.slug) ? `Show ${c.name}` : `Hide ${c.name}`,
         onclick: () => { toggleChain(c.slug); nearbyPage(); } },
-        h("i", { class: "chain-dot", style: `background:${chainColor(c.slug)}` }), c.name)));
+        h("i", { class: "chain-dot", style: `background:${chainColor(c.slug)}` }), chainLogo(h, c.slug, "small"), c.name)));
   }).catch(() => chainFilter.remove());
   const results = h("div", { class: "stack" });
 
@@ -410,7 +410,7 @@ async function showScanResult(code, scanner) {
     h("div", { class: "small muted", dir: "auto" }, [product.item_name_en, product.manufacture_name].filter(Boolean).join(" · ")),
     prices.length
       ? h("div", { class: "scan-prices" }, ...prices.map((p) => h("span", { class: p.price === product.best_price ? "pill offer" : "pill" },
-          h("i", { class: "chain-dot", style: `background:${chainColor(p.chain)}` }), ` ${chainName(p.chain)} ${price(p.price)}`)))
+          chainLogo(h, p.chain, "small"), ` ${chainName(p.chain)} ${price(p.price)}`)))
       : h("div", { class: "small muted" }, "Sold by one chain only: no comparison."),
     nearby,
     actions(basketButton(product), next, done)));
@@ -423,7 +423,7 @@ async function showScanResult(code, scanner) {
     const stores = data.stores.filter((s) => isVisible(s.store)).slice(0, 3);
     nearby.replaceChildren(stores.length
       ? h("div", {}, `Cheapest within ${fmtRadius(place.radius)}:`, ...stores.map((s) => h("div", { class: "store-price" },
-          chainDot(s.store), h("span", { dir: "auto" }, storeLabel(s.store)), h("span", {}, km(s.store)), h("b", {}, price(s.price)))))
+          chainDot(s.store), chainLogo(h, s.store.chain, "small"), h("span", { dir: "auto" }, storeLabel(s.store)), h("span", {}, km(s.store)), h("b", {}, price(s.price)))))
       : `No store within ${fmtRadius(place.radius)} lists it.`);
   } catch { nearby.textContent = ""; }
 }
@@ -567,7 +567,7 @@ async function showStores(place, loading, summary, entries) {
 function plainStoreCard(store, place) {
   return h("div", { class: "card store-card", tabindex: 0 },
     h("div", { class: "store-head" },
-      h("div", { class: "title store-name" }, chainDot(store), h("span", { dir: "auto" }, storeLabel(store))),
+      h("div", { class: "title store-name" }, chainDot(store), chainLogo(h, store.chain, "small"), h("span", { dir: "auto" }, storeLabel(store))),
       hideButton(store)),
     h("div", { class: "small muted" }, km(store), store.precision === "city" ? " (approximate location)" : ""));
 }
@@ -583,7 +583,7 @@ function storeCard(s, isBest, names, place) {
     ...s.missing.map((code) => h("li", { class: "muted" }, h("span", { dir: "auto" }, names[code]), h("span", {}, "not sold"))));
   return h("div", { class: `card store-card${isBest ? " best" : ""}`, tabindex: 0 },
     h("div", { class: "store-head" },
-      h("div", {}, h("div", { class: "title store-name" }, chainDot(s.store), h("span", { dir: "auto" }, storeLabel(s.store))),
+      h("div", {}, h("div", { class: "title store-name" }, chainDot(s.store), chainLogo(h, s.store.chain, "small"), h("span", { dir: "auto" }, storeLabel(s.store))),
         h("div", { class: "small muted" }, km(s.store), s.store.precision === "city" ? " (approximate location)" : "")),
       h("div", { class: "store-total" }, h("b", { class: "total" }, price(s.total)),
         h("div", {}, isBest ? h("span", { class: "pill offer" }, "cheapest") : s.complete ? null

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from unittest.mock import patch
@@ -127,7 +128,17 @@ def test_static_files_are_served(client) -> None:
     assert client.get("/js/app.js").status_code == 200
     assert client.get("/js/home.js").status_code == 200
     assert client.get("/js/art.js").status_code == 200
+    assert client.get("/js/chains.js").status_code == 200
     assert client.get("/manifest.webmanifest").status_code == 200
+
+
+def test_every_chain_has_a_logo_file(client) -> None:
+    chains_js = client.get("/js/chains.js").text
+    logo_files = dict(re.findall(r'(\w+): "([\w.]+\.(?:svg|png))"', chains_js))
+
+    assert {chain["slug"] for chain in client.get("/api/chains").json()} == logo_files.keys()
+    for file in logo_files.values():
+        assert client.get(f"/icons/chains/{file}").status_code == 200
 
 
 def test_api_routes_win_over_the_static_mount(client) -> None:

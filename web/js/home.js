@@ -1,6 +1,7 @@
 // Home page (#/): what the app is, why it exists, what you can do with it. All its text is in the constants below.
 
 import { drawing } from "./art.js";
+import { chainLogo } from "./chains.js";
 
 const HERO = {
   title: "Your basket, for less",
@@ -34,11 +35,6 @@ const FEATURES = [
   { art: "coffee", title: "Ask the assistant", text: "Ask in Hebrew or English, such as “Where is 3% milk cheapest?”. Answers come from the same price data.", href: "#/chat", action: "Ask a question" },
   { art: "watermelon", title: "See the big picture", text: "Check how often each chain has the lowest price, and how many products are compared.", href: "#/overview", action: "Open the overview" },
 ];
-// Our own icons (initials in the chain's colour from styles.css), not the chains' logos, which are their trademarks.
-const CHAIN_INITIALS = {
-  shufersal: "SH", rami_levy: "RL", victory: "VI", yochananof: "YO", osher_ad: "OA", tiv_taam: "TT",
-  keshet_teamim: "KT", mahsanei_hashuk: "MH", carrefour: "CA", super_bareket: "SB", hatzi_hinam: "HH",
-};
 const STEPS = [
   ["Collect", "The app downloads the official price files of all eleven chains."],
   ["Match", "It matches products by exact barcode, so the same item is compared in every chain."],
@@ -82,8 +78,8 @@ export async function homePage(app, h, getJson, loadChains, search) {
   const [overview, chains] = await Promise.all([getJson("/api/overview").catch(() => null), loadChains().catch(() => [])]);
   if (chains.length) {
     supermarkets.append(h("h2", {}, "Supermarkets we compare"), h("ul", { class: "home-chains" }, ...chains.map((c) =>
-      h("li", { style: `--chain: var(--${c.slug.replaceAll("_", "-")}, var(--muted))` },
-        h("span", { class: "chain-icon", "aria-hidden": "true" }, CHAIN_INITIALS[c.slug] ?? c.name.slice(0, 2).toUpperCase()), c.name))));
+      h("li", {}, chainLogo(h, c.slug, "large"), c.name))),
+      h("p", { class: "small muted" }, "The logos belong to the chains. This app is independent and not connected to them."));
     supermarkets.hidden = false;
   }
   if (!overview?.products) return;

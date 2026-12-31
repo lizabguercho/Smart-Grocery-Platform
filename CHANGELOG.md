@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Supermarket logos in the web app, next to each chain's name (`web/js/chains.js`,
+  sources in `web/icons/chains/README.md`)
 - One product search for the web app and the chat
   (`src/agent_platform/grocery/product_search.py`). The web app used to list the
   shortest names first and searched English words only as written: "eggs" and
