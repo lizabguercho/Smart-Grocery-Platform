@@ -62,6 +62,23 @@ def test_parse_export_keeps_only_wanted_codes_with_some_data() -> None:
     assert kinder.generic_name is None
 
 
+def test_parse_export_keeps_pictures_from_the_sources_own_servers_only() -> None:
+    picture = "https://images.openfoodfacts.org/images/products/729/000/413/1074/front_en.84.200.jpg"
+    lines = [
+        "code\tproduct_name\timage_small_url\n",
+        f"1\t\t{picture}\n",  # a picture alone is worth keeping
+        "2\tMilk\thttps://example.com/images/a.jpg\n",
+        "3\tMilk\tjavascript:alert(1)\n",
+        "4\tMilk\t\n",
+    ]
+
+    products = list(off.parse_export(lines, "openfoodfacts", {"1", "2", "3", "4"}, EXPORT_DAY))
+
+    assert [p.image_url for p in products] == [picture, None, None, None]
+    assert products[0].as_row()[-1] == picture
+    assert off.UPSERT_SQL.split("ON CONFLICT")[0].count("%s") == len(products[0].as_row())
+
+
 def test_parse_export_tolerates_missing_columns_and_short_rows() -> None:
     lines = ["code\tproduct_name\tquantity\n", "123\tShampoo\n"]  # beauty export has no brands
 

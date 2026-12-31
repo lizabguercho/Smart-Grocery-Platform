@@ -1,4 +1,4 @@
-"""Load names, brands and sizes from Open Food Facts / Open Beauty Facts by barcode.
+"""Load names, brands, sizes and picture addresses from Open Food Facts / Open Beauty Facts by barcode.
 
     uv run python -m src.database_loader.open_food_facts                 # download if changed, then load
     uv run python -m src.database_loader.open_food_facts --no-download   # load the files already on disk
@@ -45,6 +45,8 @@ LOGGER = logging.getLogger(__name__)
 
 HEBREW_LETTERS = re.compile(r"[א-ת]")
 LATIN_LETTERS = re.compile(r"[A-Za-z]")
+# Only the sources' own picture servers: the web app shows these addresses as they are.
+PICTURE_URL = re.compile(r"https://images\.open(?:food|beauty)facts\.org/[\w./-]+")
 EXPORT_FILE_NAME = "{source}.csv.gz"
 NOT_MODIFIED = 304
 
@@ -52,9 +54,9 @@ PRODUCT_CODES_SQL = "SELECT item_code FROM grocery.products"
 UPSERT_SQL = """
 INSERT INTO grocery.product_external_data (
     item_code, source, name_he, name_latin, generic_name, brands, quantity,
-    product_quantity, source_last_modified, export_date, loaded_at
+    product_quantity, source_last_modified, export_date, image_url, loaded_at
 )
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
 ON CONFLICT (item_code, source) DO UPDATE SET
     name_he = EXCLUDED.name_he,
     name_latin = EXCLUDED.name_latin,
@@ -64,6 +66,7 @@ ON CONFLICT (item_code, source) DO UPDATE SET
     product_quantity = EXCLUDED.product_quantity,
     source_last_modified = EXCLUDED.source_last_modified,
     export_date = EXCLUDED.export_date,
+    image_url = EXCLUDED.image_url,
     loaded_at = now()
 WHERE EXCLUDED.export_date >= grocery.product_external_data.export_date
 """
@@ -81,12 +84,13 @@ class ExternalProduct:
     product_quantity: float | None
     source_last_modified: datetime | None
     export_date: date
+    image_url: str | None = None
 
     def as_row(self) -> tuple:
         return (
             self.item_code, self.source, self.name_he, self.name_latin, self.generic_name,
             self.brands, self.quantity, self.product_quantity, self.source_last_modified,
-            self.export_date,
+            self.export_date, self.image_url,
         )
 
 
@@ -124,6 +128,11 @@ def _number(value: str | None) -> float | None:
         return None
 
 
+def picture_url(value: str | None) -> str | None:
+    text = (value or "").strip()
+    return text if PICTURE_URL.fullmatch(text) else None
+
+
 def _timestamp(value: str | None) -> datetime | None:
     seconds = _number(value)
     return datetime.fromtimestamp(seconds, tz=UTC) if seconds is not None else None
@@ -152,7 +161,8 @@ def parse_export(
             continue
         name_he, name_latin = split_name(get(row, "product_name"))
         quantity = _text(get(row, "quantity"))
-        if not (name_he or name_latin or quantity):
+        image_url = picture_url(get(row, "image_small_url"))
+        if not (name_he or name_latin or quantity or image_url):
             continue
         seen.add(code)
         yield ExternalProduct(
@@ -166,6 +176,7 @@ def parse_export(
             product_quantity=_number(get(row, "product_quantity")),
             source_last_modified=_timestamp(get(row, "last_modified_t")),
             export_date=export_date,
+            image_url=image_url,
         )
 
 

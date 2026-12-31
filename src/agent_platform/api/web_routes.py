@@ -19,6 +19,10 @@ from fastapi.staticfiles import StaticFiles
 
 from src.agent_platform.errors import ProductNotFoundError
 from src.agent_platform.grocery.chains import CHAIN_PROFILES, profile_for_chain_id
+from src.agent_platform.grocery.fresh_produce import (
+    FRESH_PRICE_DAYS,
+    fresh_produce_search,
+)
 from src.agent_platform.grocery.nearby import (
     APPROXIMATE,
     ItemPrice,
@@ -27,7 +31,12 @@ from src.agent_platform.grocery.nearby import (
     price_basket,
     unique_in_order,
 )
-from src.agent_platform.grocery.product_search import search_products_with_prices
+from src.agent_platform.grocery.pictures import PictureStore
+from src.agent_platform.grocery.product_options import product_options
+from src.agent_platform.grocery.product_search import (
+    product_by_code,
+    search_products_with_prices,
+)
 from src.agent_platform.grocery.queries import (
     ALL_STORES_SQL,
     CHEAPEST_CHAIN_SUMMARY_SQL,
@@ -35,10 +44,14 @@ from src.agent_platform.grocery.queries import (
     LAST_REFRESH_SQL,
     NEARBY_ITEM_PRICES_SQL,
     NEARBY_STORES_SQL,
-    PRODUCT_BY_CODE_SQL,
+    PRODUCT_DETAILS_SQL,
     PRODUCT_NAMES_SQL,
 )
 from src.agent_platform.grocery.records import MANY_CHAINS_THRESHOLD
+from src.agent_platform.grocery.same_product import (
+    is_priced_per_kilogram,
+    same_product_key,
+)
 
 WEB_DIRECTORY = Path(__file__).resolve().parents[3] / "web"
 OVERVIEW_PATH = "/api/overview"
@@ -49,11 +62,15 @@ CHAINS_PATH = "/api/chains"
 STORES_PATH = "/api/stores"
 NEARBY_STORES_PATH = "/api/stores/nearby"
 PRODUCT_STORES_PATH = "/api/products/{item_code}/stores"
+PRODUCT_PICTURE_PATH = "/api/products/{item_code}/picture"
 PRODUCT_BY_BARCODE_PATH = "/api/products/barcode/{code}"
 # EAN-8 up to GTIN-14; UPC-E (6 digits) too. item_code is a bigint, so leading zeros are dropped.
 BARCODE_PATTERN = r"^\d{6,14}$"
 NOT_FOUND_MESSAGE = "Barcode {code} is not in the chains' price files."
 BASKET_NEARBY_PATH = "/api/basket/nearby"
+
+# A browser keeps a picture for a month; a missing one is asked for again.
+PICTURE_CACHE = "private, max-age=2592000"
 
 MIN_QUERY_LENGTH = 2
 MAX_QUERY_LENGTH = 80
@@ -88,8 +105,6 @@ def _allowed_radius(value: float) -> float:
 
 RadiusKm = Annotated[float, pydantic.AfterValidator(_allowed_radius)]
 MAX_BASKET_ITEMS = 100
-# A store's price counts only if published within this many days of the newest load.
-FRESH_PRICE_DAYS = 3
 
 
 class ChainWins(pydantic.BaseModel):
@@ -128,7 +143,13 @@ class ChainPriceOut(pydantic.BaseModel):
 class ProductPrices(pydantic.BaseModel):
     """One product and its price in each chain that sells it.
 
-    `prices` is empty when only one chain sells the product (not comparable).
+    `prices` is empty when only one chain sells the product (not comparable), except for
+    fresh produce, which is compared by name.
+    `only_in_chains`: fresh produce whose barcode other chains may use for something else;
+    only these chains' prices for it count (see grocery/fresh_produce.py). None: every chain.
+    `same_product` is set for loose produce priced per kilogram: results with the same
+    value are one product from different growers (see grocery/same_product.py).
+    `size`, `fat_percent` and `kinds` tell versions apart (see grocery/product_options.py).
     """
 
     item_code: int
@@ -137,6 +158,14 @@ class ProductPrices(pydantic.BaseModel):
     manufacture_name: str | None
     prices: list[ChainPriceOut]
     best_price: float | None
+    per_kilogram: bool = False
+    same_product: str | None = None
+    only_in_chains: list[str] | None = None
+    size: str | None = None
+    size_order: float = 0
+    fat_percent: float | None = None
+    kinds: list[str] = pydantic.Field(default_factory=list)
+    image_url: str | None = None
 
 
 def _slug(chain_id: int) -> str:
@@ -259,10 +288,27 @@ def _product_prices(row) -> ProductPrices:
     )
 
 
-def _barcode_number(text: str) -> str:
-    """A barcode as the database stores it: digits without leading zeros ("0001" -> "1")."""
+async def _with_details(database: Any, products: list[ProductPrices]) -> list[ProductPrices]:
+    """Add each product's picture, size and kind, and mark loose produce that is one product."""
 
-    return text.lstrip("0") or "0"
+    if not products:
+        return products
+    rows = await database.fetch_all(PRODUCT_DETAILS_SQL, ([product.item_code for product in products],))
+    details = {row[0]: row[1:] for row in rows}
+    for product in products:
+        if product.item_code not in details:
+            continue
+        unit_qty, unit_of_measure, is_weighted, quantity, image_url = details[product.item_code]
+        product.image_url = PRODUCT_PICTURE_PATH.format(item_code=product.item_code) if image_url else None
+        product.per_kilogram = is_priced_per_kilogram(unit_qty, unit_of_measure, is_weighted)
+        if product.per_kilogram:
+            product.same_product = same_product_key(product.item_name)
+        if product.prices and fresh_produce_search([product.item_name or ""]):
+            product.only_in_chains = [price.chain for price in product.prices]
+        options = product_options(product.item_name, None if product.per_kilogram else unit_qty, quantity)
+        product.size, product.size_order = options.size, options.size_order
+        product.fat_percent, product.kinds = options.fat_percent, list(options.kinds)
+    return products
 
 
 def _number(value: Decimal | None) -> float | None:
@@ -288,6 +334,7 @@ def build_web_router() -> APIRouter:
     """Build the web app's JSON routes."""
 
     router = APIRouter()
+    pictures = PictureStore()
 
     @router.get(CHAINS_PATH, response_model=list[ChainInfo])
     async def chains() -> list[ChainInfo]:
@@ -338,10 +385,11 @@ def build_web_router() -> APIRouter:
         term = q.strip()
         database = request.app.state.platform.database
         if term.isdecimal() and len(term) <= MAX_BARCODE_DIGITS:
-            row = await database.fetch_one(PRODUCT_BY_CODE_SQL, (_barcode_number(term),))
+            row = await product_by_code(database, int(term))
             if row is not None:
-                return [_product_prices(row)]
-        return [_product_prices(row) for row in await search_products_with_prices(database, term, limit)]
+                return await _with_details(database, [_product_prices(row)])
+        rows = await search_products_with_prices(database, term, limit)
+        return await _with_details(database, [_product_prices(row) for row in rows])
 
     @router.get(PRODUCT_BY_BARCODE_PATH, response_model=ProductPrices)
     async def product_by_barcode(
@@ -349,10 +397,23 @@ def build_web_router() -> APIRouter:
     ) -> ProductPrices:
         """The product with this barcode (as scanned: leading zeros allowed), or 404."""
 
-        row = await request.app.state.platform.database.fetch_one(PRODUCT_BY_CODE_SQL, (int(code),))
+        database = request.app.state.platform.database
+        row = await product_by_code(database, int(code))
         if row is None:
             raise ProductNotFoundError(NOT_FOUND_MESSAGE.format(code=code))
-        return _product_prices(row)
+        [product] = await _with_details(database, [_product_prices(row)])
+        return product
+
+    @router.get(PRODUCT_PICTURE_PATH, response_class=Response)
+    async def product_picture(request: Request, item_code: int = PathParam(ge=1, lt=10**MAX_BARCODE_DIGITS)) -> Response:
+        """The product's front picture (JPEG, from Open Food Facts), or 404."""
+
+        rows = await request.app.state.platform.database.fetch_all(PRODUCT_DETAILS_SQL, ([item_code],))
+        url = rows[0][5] if rows else None
+        picture = await pictures.get(url) if url else None
+        if picture is None:
+            return Response(status_code=404, headers={"Cache-Control": "no-store"})
+        return Response(picture, media_type="image/jpeg", headers={"Cache-Control": PICTURE_CACHE, "X-Content-Type-Options": "nosniff"})
 
     async def nearby_stores_and_prices(
         request: Request, item_codes: list[int], latitude: float, longitude: float, radius_km: float

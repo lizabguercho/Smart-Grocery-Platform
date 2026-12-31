@@ -203,6 +203,61 @@ LEFT JOIN grocery.price_comparison AS pc
 # Same parameters and order as FIND_PRODUCTS_SQL.
 SEARCH_PRODUCTS_WITH_PRICES_SQL = _PRODUCT_WITH_PRICES_SELECT + _MATCH_AND_RANK_NAMES
 
+# Fresh fruit and vegetables, with the middle price and the chain's own name for the
+# product in every chain that sells it, one chain being enough. (Loose produce has a
+# barcode per grower or per chain, so most of it is not in chain_prices.) Columns as in
+# SEARCH_PRODUCTS_WITH_PRICES_SQL, except that chain_prices holds [chain, price, name].
+# First parameter: fresh_days, as in NEARBY_ITEM_PRICES_SQL.
+_FRESH_PRODUCE_SELECT = """
+SELECT
+    p.item_code,
+    p.item_name,
+    p.item_name_en,
+    p.manufacture_name,
+    NULL::numeric AS cheapest_price,
+    sold.chain_prices
+FROM grocery.products AS p
+CROSS JOIN LATERAL (SELECT btrim(translate(p.item_name, '"''`׳״.', '')) AS plain) AS n
+CROSS JOIN LATERAL (
+    SELECT json_agg(json_build_array(c.chain_id, c.price, c.item_name) ORDER BY c.chain_id) AS chain_prices
+    FROM (
+        SELECT
+            lp.chain_id,
+            cn.item_name,
+            ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY lp.item_price)::numeric, 2) AS price
+        FROM grocery.latest_product_prices AS lp
+        JOIN grocery.product_chain_names AS cn
+            ON cn.item_code = lp.item_code AND cn.chain_id = lp.chain_id
+        WHERE lp.item_code = p.item_code
+          AND lp.item_price > 0
+          AND lp.extraction_date >= COALESCE(
+              (SELECT MAX(latest_extraction_date) FROM grocery.refresh_log) - %s::int,
+              '-infinity'::date
+          )
+        GROUP BY lp.chain_id, cn.item_name
+    ) AS c
+) AS sold
+"""
+
+# Next parameters (fresh_produce_search): regex a name starts with, regex of a bare name,
+# regex of what is not fresh, ILIKE patterns for the other words; then limit. Names are
+# compared without quote marks and dots. A bare name ("ברוקולי") counts as fresh even when
+# the chain sells it by the unit.
+SEARCH_FRESH_PRODUCE_SQL = _FRESH_PRODUCE_SELECT + """
+WHERE n.plain ~ %s
+  AND ((p.is_weighted AND concat(p.unit_qty, p.unit_of_measure) LIKE '%%קילו%%') OR n.plain ~ %s)
+  AND concat(n.plain, ' ') !~ %s
+  AND n.plain ILIKE ALL(%s::text[])
+  AND sold.chain_prices IS NOT NULL
+ORDER BY length(p.item_name), p.item_name
+LIMIT %s
+"""
+
+# Next parameter: item code.
+FRESH_PRODUCE_BY_CODE_SQL = _FRESH_PRODUCE_SELECT + """
+WHERE p.item_code = %s AND sold.chain_prices IS NOT NULL
+"""
+
 # Parameters: regexes that each match the start of a word, limit.
 SEARCH_ENGLISH_NAMES_SQL = _PRODUCT_WITH_PRICES_SELECT + """
 WHERE p.item_name_en ~* ALL(%s::text[])
@@ -314,6 +369,25 @@ WHERE lp.item_code = ANY(%s::bigint[])
       (SELECT MAX(latest_extraction_date) FROM grocery.refresh_log) - %s::int,
       '-infinity'::date
   )
+"""
+
+# How each product is sold, and its picture from Open Food Facts. Params: item codes (bigint[]).
+PRODUCT_DETAILS_SQL = """
+SELECT
+    p.item_code,
+    p.unit_qty,
+    p.unit_of_measure,
+    p.is_weighted,
+    p.quantity,
+    (
+        SELECT e.image_url
+        FROM grocery.product_external_data AS e
+        WHERE e.item_code = p.item_code AND e.image_url IS NOT NULL
+        ORDER BY e.source DESC  -- openfoodfacts before openbeautyfacts
+        LIMIT 1
+    ) AS image_url
+FROM grocery.products AS p
+WHERE p.item_code = ANY(%s::bigint[])
 """
 
 PRODUCT_NAMES_SQL = """

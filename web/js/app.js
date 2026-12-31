@@ -1,12 +1,16 @@
 // Smart Grocery web app: pages behind hash routes, plain ES modules, no build step (like Ezri).
 //   #/         Home: what the app does and why (home.js)
 //   #/overview Overview: database size, how often each chain is cheapest, when prices were loaded
-//   #/compare  Search a product (or scan its barcode), see its price in each chain, add it to the basket
+//   #/compare  Search a product (or scan its barcode), see the best place to buy it near you, add it to the basket
+//   #/product  One product: the best, closest and cheapest store near you, then other chains and the map
+//   #/basket   My basket: what you chose, and the best shop near you for all of it
 //   #/nearby   The basket priced in every store around you, ranked, on a map
 //   #/chat     The assistant (the chat service's /chat/stream)
 //   #/admin    Database health and data refreshes, live (admin.js)
 
 import { adminPage, stopAdmin } from "./admin.js";
+import { basketCodes, bestPerChain, chooseBasketPlace, choosePlace, groupProducts, offersFor, priceBasket, sameItem, soldIn } from "./best-place.js";
+import { produceArt } from "./produce.js";
 import { chainColor, chainLogo } from "./chains.js";
 import { homePage } from "./home.js";
 import { isStoreLabel, openScanner } from "./scanner.js";
@@ -118,30 +122,228 @@ async function overviewPage() {
 
 // ---------------------------------------------------------------- compare
 let lastSearch = "";
-function searchFor(text) { lastSearch = text; location.hash = "#/compare"; }
+let showAllChains = false;  // the full table of chains instead of choosing one product
+let chosen = null;  // the product you picked in the results: its first barcode
+let filters = {};  // what you picked in Size, Fat and Type
+function searchFor(text) { lastSearch = text; chosen = null; filters = {}; location.hash = "#/compare"; }
+const emptyCard = (...content) => h("div", { class: "card empty" }, ...content);
+
 function comparePage() {
-  const results = h("div", {});
-  const input = h("input", { type: "search", placeholder: "Search a product, in Hebrew or English, or a barcode", value: lastSearch, dir: "auto", autofocus: true });
+  const results = h("div", { class: "stack" });
+  const input = h("input", { type: "search", placeholder: "Search a product, in Hebrew or English, or a barcode", "aria-label": "Search a product", value: lastSearch, dir: "auto", autofocus: true });
   let timer;
+  let latest = 0;  // a slow answer to an older search must not replace a newer one
   const run = async () => {
     const q = input.value.trim();
+    if (q !== lastSearch) { chosen = null; filters = {}; }
     lastSearch = q;
-    if (q.length < 2) { results.replaceChildren(h("div", { class: "card empty" }, "Type at least 2 letters.")); return; }
-    results.replaceChildren(h("div", { class: "card empty" }, "Searching…"));
+    const search = ++latest;
+    const show = (...nodes) => { if (search === latest) results.replaceChildren(...nodes); };
+    if (q.length < 2) { show(emptyCard("Type at least 2 letters.")); return; }
+    show(emptyCard("Searching…"));
     try {
+      const place = getPlace();
       const [rows, chains] = await Promise.all([getJson(`/api/products?q=${encodeURIComponent(q)}`), loadChains()]);
-      results.replaceChildren(rows.length ? priceTable(rows, chains) : h("div", { class: "card empty" }, `No product matches “${q}”.`));
-    } catch (e) { results.replaceChildren(h("div", { class: "card empty" }, e.message)); }
+      if (!rows.length) { show(emptyCard(`No product matches “${q}”.`)); return; }
+      if (showAllChains) {
+        show(h("div", { class: "small muted" }, "The middle price of each chain's stores in the whole country. ✓ marks the cheapest."), priceTable(rows, chains),
+          h("button", { class: "link-btn", onclick: () => { showAllChains = false; run(); } }, "Choose one product instead"));
+        return;
+      }
+      const products = groupProducts(rows);
+      if (products.length === 1) chosen = products[0].codes[0];
+      const data = place ? await nearbyPrices(products.flatMap((p) => p.codes), place) : null;
+      const stores = data?.stores.filter((s) => isVisible(s.store));
+      const paint = () => {
+        const product = products.find((p) => p.codes[0] === chosen);
+        if (product) {
+          show(chosenCard(product, products.length > 1 ? () => { chosen = null; paint(); } : null),
+            placeBar(comparePage), ...whereToBuy(product, stores, place, chains));
+          return;
+        }
+        show(...(place ? [placeBar(comparePage)] : []), chooser(products, stores, (picked) => { chosen = picked.codes[0]; paint(); window.scrollTo({ top: 0 }); }),
+          h("button", { class: "link-btn", onclick: () => { showAllChains = true; run(); } }, "Compare all chains in one table"));
+      };
+      paint();
+    } catch (e) { show(emptyCard(e.message)); }
   };
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 300); });
   app.replaceChildren(
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Compare prices"),
-      h("div", { class: "sub muted" }, "Median store price in each chain. ✓ marks the cheapest. Add products to your basket, then see ",
-        h("a", { href: "#/nearby" }, "where it is cheapest near you"), "."))),
+      h("div", { class: "sub muted" }, "Search, choose the product you mean, and see where to buy it near you."))),
     h("div", { class: "search-bar" }, h("span", { "aria-hidden": "true" }, "🔎"), input, scanButton()), results);
-  if (lastSearch) run(); else results.replaceChildren(h("div", { class: "card empty" }, "Try “חלב”, “Coca Cola” or a barcode."));
-  input.focus();
+  if (lastSearch) run(); else results.replaceChildren(emptyCard("Try “חלב”, “Coca Cola” or a barcode."));
+  if (!chosen) input.focus();
 }
+
+const nearbyPrices = (codes, place) => postJson("/api/basket/nearby",
+  { item_codes: codes, latitude: place.lat, longitude: place.lon, radius_km: place.radius });
+const productHref = (product) => `#/product/${product.codes.join(",")}`;
+const perKg = (yes) => (yes ? h("span", { class: "small muted" }, " / kg") : null);
+const distance = (store) => (store.precision === "city" ? `in ${store.city && !isCode(store.city) ? store.city : "the area"}, exact place unknown` : km(store));
+
+// The product's picture from Open Food Facts, or a plain tile when it has none (or it does not load).
+function productPicture(product, size = "") {
+  const box = h("span", { class: `product-picture ${size}` });
+  const blank = () => {
+    const art = produceArt(product);
+    if (!art) { box.classList.add("blank"); box.replaceChildren("No picture"); return; }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 100 100");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = art.svg;
+    box.replaceChildren(svg);
+  };
+  if (product.image_url) box.append(h("img", { src: product.image_url, alt: "", loading: "lazy", onerror: blank }));
+  else blank();
+  return box;
+}
+// "1 L · 3% fat · Goat · Tnuva". "לא ידוע" is "unknown" in the chains' files.
+const productFacts = (product) => [product.item_name_en, product.per_kilogram ? "Sold by weight" : product.size,
+  product.fat_percent == null ? null : `${product.fat_percent}% fat`, ...product.kinds,
+  product.codes.length > 1 ? `${product.codes.length} growers` : product.manufacture_name === "לא ידוע" ? null : product.manufacture_name]
+  .filter(Boolean).join(" · ");
+const productText = (product, tag = "div") => h("div", { class: "product-text" },
+  h(tag, { class: "title", dir: "auto" }, product.item_name || product.item_code),
+  h("div", { class: "small muted" }, h("bdi", {}, productFacts(product))));
+const usualOffers = (product) => product.rows.flatMap((r) => r.prices).sort((a, b) => a.price - b.price);
+
+// What tells the results apart. A filter is shown only when it has something to choose between.
+const FILTERS = [
+  { key: "size", label: "Size", any: "Any size", values: (p) => (p.size ? [p.size] : []), order: (value, p) => p.size_order, text: String },
+  { key: "fat", label: "Fat", any: "Any fat", values: (p) => (p.fat_percent == null ? [] : [p.fat_percent]), order: (value) => value, text: (value) => `${value}%` },
+  { key: "kind", label: "Type", any: "Any type", values: (p) => (p.kinds.length ? p.kinds : ["Regular"]), order: (value) => (value === "Regular" ? 0 : 1), text: String },
+];
+const passes = (product, except) => FILTERS.every((f) => f.key === except || filters[f.key] == null
+  || f.values(product).some((value) => String(value) === filters[f.key]));
+
+// Step 1: which one do you mean? A short scrolling list with pictures, narrowed by size, fat and type.
+function chooser(products, stores, onChoose) {
+  const priced = products.map((product) => ({ product, choice: stores ? choosePlace(offersFor(product.codes, stores, product.sold_in)) : null }));
+  const list = h("div", { class: "choose-list", role: "group", "aria-label": "Products" });
+  const bar = h("div", { class: "choose-filters" });
+  const count = h("span", { class: "small muted", "aria-live": "polite" });
+  const row = ({ product, choice }) => {
+    const nearby = choice && (choice.best ?? choice.lowest).price;
+    const amount = stores ? nearby : usualOffers(product)[0]?.price;
+    return h("div", { class: `choose-row${stores && !choice ? " unavailable" : ""}` },
+      h("button", { class: "choose-product", onclick: () => onChoose(product) },
+        productPicture(product), productText(product),
+        amount == null ? h("span", { class: "small muted" }, stores ? "Not near you" : "One chain only")
+          : h("span", { class: "place-price" }, price(amount), perKg(product.per_kilogram))),
+      basketButton(product, true));
+  };
+  const paint = () => {
+    bar.replaceChildren(...FILTERS.map((f) => {
+      const options = new Map();
+      for (const p of products.filter((p) => passes(p, f.key))) for (const value of f.values(p)) if (!options.has(String(value))) options.set(String(value), { value, order: f.order(value, p) });
+      if (options.size < 2 && filters[f.key] == null) return null;
+      const select = h("select", { onchange: () => { filters[f.key] = select.value || null; paint(); } },
+        h("option", { value: "" }, f.any), ...[...options].sort(([, a], [, b]) => a.order - b.order)
+          .map(([key, { value }]) => h("option", { value: key, selected: filters[f.key] === key }, f.text(value))));
+      return h("label", {}, h("span", { class: "small muted" }, f.label), select);
+    }).filter(Boolean), count);
+    const shown = priced.filter(({ product }) => passes(product));
+    if (stores) shown.sort((a, b) => !a.choice - !b.choice);  // sold near you first, otherwise best match first
+    count.textContent = plural(shown.length, "product", "products");
+    list.replaceChildren(...(shown.length ? shown.map(row) : [h("div", { class: "empty" }, "Nothing matches these choices. Set one back to “Any”.")]));
+    list.scrollTop = 0;
+  };
+  paint();
+  return h("div", { class: "card choose" }, h("h2", {}, "Which one do you mean?"), bar, list);
+}
+
+function chosenCard(product, onChange) {
+  return h("div", { class: "card chosen" }, productPicture(product, "large"), productText(product, "h2"),
+    h("div", { class: "row" }, basketButton(product), onChange ? h("button", { onclick: onChange }, "Choose another") : null));
+}
+
+// ---------------------------------------------------------------- one product: the best place near you
+async function productPage(parts) {
+  const codes = [...new Set((parts[1] ?? "").split(",").filter((c) => /^\d{1,14}$/.test(c)))].slice(0, 30);
+  const page = location.hash;
+  const content = h("div", { class: "stack" });
+  app.replaceChildren(h("a", { href: "#/compare" }, "‹ Back to the results"), content);
+  if (!codes.length) { content.replaceChildren(emptyCard("This product link is not complete. Search for the product again.")); return; }
+  content.replaceChildren(emptyCard("Finding the best place near you…"));
+  try {
+    const place = getPlace();
+    const [found, chains, data] = await Promise.all([
+      Promise.all(codes.map((code) => getJson(`/api/products?q=${code}&limit=1`))), loadChains(), place ? nearbyPrices(codes.map(Number), place) : null]);
+    if (location.hash !== page) return;
+    const rows = found.flat().filter((r) => codes.includes(String(r.item_code)));
+    if (!rows.length) { content.replaceChildren(emptyCard("This product is no longer in the chains' price files.")); return; }
+    const product = { ...rows[0], codes: rows.map((r) => r.item_code), sold_in: soldIn(rows), rows };
+    content.replaceChildren(chosenCard(product), placeBar(() => productPage(parts)),
+      ...whereToBuy(product, data?.stores.filter((s) => isVisible(s.store)), place, chains));
+  } catch (e) { content.replaceChildren(emptyCard(e.message)); }
+}
+
+// Step 2: where to buy it. Without a location, the usual price in each chain.
+function whereToBuy(product, stores, place, chains) {
+  const kg = product.per_kilogram;
+  if (!place) return [usualPrices(product, chains)];
+  const offers = offersFor(product.codes, stores, product.sold_in);
+  const choice = choosePlace(offers);
+  if (!choice) {
+    return [emptyCard(`No shop within ${fmtRadius(place.radius)} lists this product. Try a longer distance above.`), usualPrices(product, chains)];
+  }
+  const { best, closest, lowest, saving, samePrice } = choice;
+  const others = bestPerChain(offers);
+  const mapArea = h("div", { class: "stack" });
+  const mapButton = h("button", { onclick: () => {
+    mapButton.remove();
+    const loading = h("div", {});
+    mapArea.replaceChildren(loading);
+    showStores(place, loading, null, offers.map((offer) => ({
+      store: offer.store, card: offerCard(offer, kg), big: offer === best,
+      popup: `<b>${price(offer.price)}</b><br>${escapeHtml(storeLabel(offer.store))}`,
+    })));
+  } }, `Show ${plural(offers.length, "shop", "shops")} on a map`);
+  return [
+    best ? h("div", { class: "card best-place" },
+      h("div", {}, h("span", { class: "pill offer" }, "Best for you"), shopName(best.store),
+        h("div", { class: "muted" }, distance(best.store), " away")),
+      h("div", { class: "best-price" }, h("b", {}, price(best.price)), perKg(kg),
+        h("div", { class: "best-text" }, samePrice ? "Same price in every shop nearby, so go to the closest"
+          : saving > 0 ? `${price(saving)} less than the closest shop`
+          : best !== closest ? "" : lowest ? "The closest shop, and others save too little for the distance" : "Also the closest shop that lists it"))) : null,
+    h("div", { class: "place-cards" },
+      best && closest !== best ? smallPlace("Closest", closest, kg) : null,
+      lowest ? smallPlace("Lowest price", lowest, kg) : null),
+    h("div", {}, mapButton),
+    others.length > 1 ? h("details", { class: "card chain-offers" }, h("summary", {}, `Best price in each chain nearby (${others.length})`),
+      ...others.map((offer) => h("div", { class: "chain-offer" }, chainLogo(h, offer.store.chain, "small"),
+        h("div", {}, offer.store.chain_label, h("div", { class: "small muted" }, distance(offer.store))),
+        h("b", {}, price(offer.price))))) : null,
+    mapArea,
+    hiddenChains().size || hiddenStores().size ? h("div", { class: "small muted" }, "Shops you hid on the ", h("a", { href: "#/nearby" }, "Nearby"), " page are left out.") : null,
+    h("div", { class: "small muted" }, "“Best for you” counts the distance: a farther shop has to save at least ₪1 for each extra km."),
+  ].filter(Boolean);
+}
+
+// The middle price of each chain's stores in the whole country, cheapest first.
+function usualPrices(product, chains) {
+  const name = (slug) => chains.find((c) => c.slug === slug)?.name ?? slug;
+  const lowest = new Map();
+  for (const p of usualOffers(product)) if (!lowest.has(p.chain)) lowest.set(p.chain, p.price);
+  if (!lowest.size) return emptyCard("Only one chain sells this product, so there is nothing to compare.");
+  return h("div", { class: "card" }, h("h2", {}, "Usual price in each chain"),
+    ...[...lowest].map(([slug, amount], i) => h("div", { class: "chain-offer" }, chainLogo(h, slug, "small"), h("div", {}, name(slug)),
+      h("b", { class: i === 0 ? "best-text" : "" }, price(amount), perKg(product.per_kilogram)))));
+}
+function shopName(store) {
+  const where = [store.store_name, store.address === "unknown" ? null : store.address].filter(Boolean).join(", ");
+  return h("div", { class: "shop-name" }, chainLogo(h, store.chain), h("div", {}, h("b", {}, store.chain_label),
+    h("div", { class: "small muted", dir: "auto" }, where)));
+}
+const smallPlace = (label, offer, kg) => h("div", { class: "card" }, h("div", { class: "small muted" }, label),
+  h("div", { class: "small-place" }, shopName(offer.store), h("div", { class: "place-price" }, price(offer.price), perKg(kg))),
+  h("div", { class: "small muted" }, distance(offer.store)));
+const offerCard = (offer, kg) => h("div", { class: "card store-card", tabindex: 0 },
+  h("div", { class: "store-head" }, shopName(offer.store), h("div", { class: "place-price" }, price(offer.price), perKg(kg))),
+  h("div", { class: "small muted" }, distance(offer.store)));
+
 // One column per chain that prices at least one of the results, in display order.
 function priceTable(rows, chains) {
   const priced = new Set(rows.flatMap((r) => r.prices.map((p) => p.chain)));
@@ -149,49 +351,21 @@ function priceTable(rows, chains) {
   const body = h("tbody", {});
   for (const r of rows) {
     const byChain = Object.fromEntries(r.prices.map((p) => [p.chain, p.price]));
-    const nearbyRow = h("tr", { class: "nearby-row", hidden: true }, h("td", { colspan: columns.length + 1 }));
-    const nearbyButton = h("button", { class: "small-btn", onclick: () => toggleProductNearby(r, nearbyRow) }, "📍 Nearby");
+    const nearby = h("a", { href: productHref({ ...r, codes: [r.item_code] }) }, "Near you");
     body.append(h("tr", {},
-      h("td", {}, h("div", { class: "title", dir: "auto" }, r.item_name || r.item_code),
+      h("td", {}, productPicture(r), h("div", { class: "title", dir: "auto" }, r.item_name || r.item_code),
         h("div", { class: "small muted", dir: "auto" }, [r.item_name_en, r.manufacture_name].filter(Boolean).join(" · ")),
         r.best_price == null ? h("span", { class: "pill" }, "one chain only") : null,
         h("div", { class: "small muted hide-phone" }, r.item_code),
-        h("div", { class: "row", style: "margin-top:6px" }, basketButton(r), nearbyButton)),
+        h("div", { class: "row", style: "margin-top:6px" }, basketButton(r), nearby)),
       ...columns.map((c) => {
         const v = byChain[c.slug];
         const cls = v == null ? "num none" : v === r.best_price ? "num best" : "num";
         return h("td", { class: cls }, price(v));
-      })), nearbyRow);
+      })));
   }
   return h("div", { class: "card table-wrap", style: "padding:0" }, h("table", {},
     h("thead", {}, h("tr", {}, h("th", {}, "Product"), ...columns.map((c) => h("th", { class: "num" }, chainLogo(h, c.slug), h("div", {}, c.name))))), body));
-}
-
-// One product's price in each store around you (needs a location, set on the Nearby page).
-async function toggleProductNearby(product, row) {
-  if (!row.hidden) { row.hidden = true; return; }
-  row.hidden = false;
-  const cell = row.firstChild;
-  const place = getPlace();
-  if (!place) {
-    cell.replaceChildren(h("div", { class: "small muted" }, "Set your location on the ",
-      h("a", { href: "#/nearby" }, "Nearby"), " page first."));
-    return;
-  }
-  cell.replaceChildren(h("div", { class: "small muted" }, "Loading…"));
-  try {
-    const q = new URLSearchParams({ lat: place.lat, lon: place.lon, radius_km: place.radius });
-    const data = await getJson(`/api/products/${product.item_code}/stores?${q}`);
-    data.stores = data.stores.filter((s) => isVisible(s.store));
-    cell.replaceChildren(data.stores.length
-      ? h("div", { class: "store-prices" }, h("div", { class: "small muted" },
-          `${plural(data.stores.length, "store", "stores")} within ${fmtRadius(place.radius)} of ${place.label}, cheapest first`),
-        ...data.stores.slice(0, 12).map((s, i) => h("div", { class: "store-price" },
-          chainDot(s.store), chainLogo(h, s.store.chain, "small"), h("span", { dir: "auto" }, storeLabel(s.store)),
-          h("span", { class: "muted small" }, km(s.store)),
-          h("b", { class: i === 0 ? "best-text" : "" }, price(s.price)))))
-      : h("div", { class: "small muted" }, `No store within ${fmtRadius(place.radius)} of ${place.label} lists this product.`));
-  } catch (e) { cell.replaceChildren(h("div", { class: "small muted" }, e.message)); }
 }
 
 // ---------------------------------------------------------------- basket + place (kept on this device)
@@ -224,14 +398,24 @@ function setBasket(items) {
   localStorage.setItem(BASKET_KEY, JSON.stringify(items));
   updateBasketBadge();
 }
-const inBasket = (code) => getBasket().some((i) => i.item_code === code);
-function basketButton(product) {
-  const button = h("button", { class: "small-btn" });
-  const paint = () => { button.textContent = inBasket(product.item_code) ? "✓ In basket" : "+ Basket"; };
+const inBasket = (product) => getBasket().some((item) => sameItem(item, product));
+const basketItem = (product) => ({ item_code: product.item_code, codes: product.codes ?? [product.item_code],
+  item_name: product.item_name, item_name_en: product.item_name_en, image_url: product.image_url ?? null,
+  size: product.size ?? null, per_kilogram: Boolean(product.per_kilogram), sold_in: product.sold_in ?? soldIn([product]) });
+function basketButton(product, short = false) {
+  const button = h("button", { class: "basket-btn" });
+  const name = product.item_name || product.item_code;
+  const paint = () => {
+    const chosenAlready = inBasket(product);
+    button.textContent = short ? (chosenAlready ? "✓ Added" : "+ Add") : chosenAlready ? "✓ In my basket" : "+ Add to basket";
+    button.classList.toggle("primary", !chosenAlready && !short);
+    button.setAttribute("aria-label", chosenAlready ? `Remove ${name} from my basket` : `Add ${name} to my basket`);
+    button.setAttribute("aria-pressed", String(chosenAlready));
+  };
   button.addEventListener("click", () => {
     const items = getBasket();
-    if (inBasket(product.item_code)) setBasket(items.filter((i) => i.item_code !== product.item_code));
-    else setBasket([...items, { item_code: product.item_code, item_name: product.item_name, item_name_en: product.item_name_en }]);
+    if (inBasket(product)) setBasket(items.filter((item) => !sameItem(item, product)));
+    else setBasket([...items, basketItem(product)]);
     paint();
   });
   paint();
@@ -253,7 +437,7 @@ function storeLabel(s) {
   const where = [s.address, isCode(s.city) ? null : s.city].filter(Boolean).join(", ");
   return `${s.chain_label} · ${s.store_name || s.store_id}${where ? ` — ${where}` : ""}`;
 }
-const km = (s) => `${s.distance_km < 1 ? `${Math.round(s.distance_km * 1000 / 10) * 10} m` : `${Math.round(s.distance_km * 10) / 10} km`}${s.precision === "city" ? " ≈" : ""}`;
+const km = (s) => `${s.distance_km < 0.995 ? `${Math.round(s.distance_km * 1000 / 10) * 10} m` : `${Math.round(s.distance_km * 10) / 10} km`}${s.precision === "city" ? " ≈" : ""}`;
 
 const hiddenChains = () => new Set(readJson(HIDDEN_CHAINS_KEY, []));
 const hiddenStores = () => new Set(readJson(HIDDEN_STORES_KEY, []));
@@ -292,15 +476,65 @@ function loadLeaflet() {
 
 // ---------------------------------------------------------------- nearby
 let pendingRadius = DEFAULT_RADIUS;  // radius chosen before any location
-function nearbyPage() {
-  const place = getPlace();
-  const radius = place?.radius ?? pendingRadius;
-  const status = h("span", { class: "small muted" }, place ? `Around ${place.label}` : "Where are you shopping?");
-  const locate = h("button", { class: "primary", onclick: useMyLocation }, "📍 Use my location");
+
+// Why the location did not work, and what to do about it. Code 1: you or the browser said no.
+function locationHelp(err) {
+  if (err.code !== 1) return h("span", {}, "Your location could not be found just now. Try again, or pick a city.");
+  return h("div", { class: "location-help" }, h("b", {}, "Your browser is blocking the location."), " Pick a city, or allow it:",
+    h("ul", {},
+      h("li", {}, "In Chrome, click the icon to the left of the address, turn on Location, and reload. In the installed app, it is under ⋮, then “App info”."),
+      h("li", {}, "On a Mac, also check System Settings, Privacy & Security, Location Services: Chrome has to be on."),
+      h("li", {}, "On an iPhone, check Settings, Privacy & Security, Location Services, Safari Websites."),
+      h("li", {}, "A browser inside another app may never allow it. Open the page in Chrome or Safari.")));
+}
+
+// "Use my location" or a city; calls onChosen once the place is saved.
+function placePicker(status, onChosen) {
+  const choose = ({ label, lat, lon }) => {
+    setPlace({ label, lat, lon, radius: getPlace()?.radius ?? pendingRadius });
+    onChosen();
+  };
   const city = h("select", { "aria-label": "Or pick a city", onchange: () => {
     const [label, lat, lon] = CITIES[Number(city.value)];
     choose({ label, lat, lon });
   } }, h("option", { value: "" }, "…or pick a city"), ...CITIES.map(([label], i) => h("option", { value: i }, label)));
+  const locate = h("button", { class: "primary", onclick: () => {
+    if (!navigator.geolocation) { toast("This browser cannot share its location: pick a city.", true); return; }
+    locate.disabled = true;
+    status.textContent = "Finding you…";
+    navigator.geolocation.getCurrentPosition(
+      (pos) => choose({ label: "your location", lat: pos.coords.latitude, lon: pos.coords.longitude }),
+      (err) => { locate.disabled = false; status.replaceChildren(locationHelp(err)); },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  } }, "📍 Use my location");
+  return [locate, city];
+}
+
+// One line on Compare and on a product: how far you would go, from where, and a way to change it.
+function placeBar(redraw) {
+  const place = getPlace();
+  const bar = h("div", { class: "place-bar" });
+  const pick = () => {
+    const status = h("div", { class: "small muted", role: "status" });
+    bar.className = "card place-ask";
+    bar.replaceChildren(h("b", {}, place ? "Shop from another place" : "Where are you shopping?"),
+      h("div", { class: "row" }, ...placePicker(status, redraw)), status,
+      place ? null : h("div", { class: "small muted" }, "Your location is saved only on this device, and used to find the shops around you."));
+    if (!place) return;
+    bar.append(h("div", {}, h("button", { class: "link-btn", onclick: redraw }, "Cancel")));
+  };
+  if (!place) { pick(); return bar; }
+  const radius = h("select", { "aria-label": "How far you would go", onchange: () => { setPlace({ ...getPlace(), radius: Number(radius.value) }); redraw(); } },
+    ...RADII.map((r) => h("option", { value: r, selected: r === place.radius }, fmtRadius(r))));
+  bar.append(h("label", {}, "Within ", radius), h("span", {}, `of ${place.label}`), h("button", { class: "link-btn", onclick: pick }, "Change place"));
+  return bar;
+}
+
+function nearbyPage() {
+  const place = getPlace();
+  const radius = place?.radius ?? pendingRadius;
+  const status = h("div", { class: "small muted", role: "status" }, place ? `Around ${place.label}` : "Where are you shopping?");
+  const picker = placePicker(status, nearbyPage);
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Radius" }, ...RADII.map((r) =>
     h("button", { class: r === radius ? "chip active" : "chip", "aria-pressed": String(r === radius), onclick: () => {
       const current = getPlace();
@@ -318,47 +552,132 @@ function nearbyPage() {
   }).catch(() => chainFilter.remove());
   const results = h("div", { class: "stack" });
 
-  function choose({ label, lat, lon }) {
-    setPlace({ label, lat, lon, radius: getPlace()?.radius ?? radius });
-    nearbyPage();
-  }
-  function useMyLocation() {
-    if (!navigator.geolocation) { toast("This browser cannot share its location: pick a city.", true); return; }
-    locate.disabled = true;
-    status.textContent = "Finding you…";
-    navigator.geolocation.getCurrentPosition(
-      (pos) => choose({ label: "your location", lat: pos.coords.latitude, lon: pos.coords.longitude }),
-      (err) => { locate.disabled = false; status.textContent = "Location not available: pick a city."; toast(err.message, true); },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
-  }
-
   app.replaceChildren(
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Nearby"),
       h("div", { class: "sub muted" }, "Your basket priced in every store within range. Cheapest complete basket first."))),
-    h("div", { class: "card stack" }, h("div", { class: "row" }, locate, city, status), chips, chainFilter),
+    h("div", { class: "card stack" }, h("div", { class: "row" }, ...picker, status), chips, chainFilter),
     results);
 
   const basket = getBasket();
-  results.append(basketCard(basket));
+  results.append(basket.length
+    ? h("div", { class: "row" }, h("a", { href: "#/basket" }, `My basket (${basket.length})`), h("span", { class: "small muted" }, "priced in the shops below"))
+    : h("div", { class: "small muted" }, "Your basket is empty. ", h("a", { href: "#/compare" }, "Add products"), " to see their price in each shop."));
   if (!place) return;
   if (!basket.length) { renderStoresAround(place, results); return; }
   renderNearby(place, basket, results);
 }
 
-function basketCard(basket) {
+// ---------------------------------------------------------------- my basket
+async function basketPage() {
+  const basket = getBasket();
+  const place = getPlace();
+  const list = h("div", {});
+  const answer = h("div", { class: "stack" });
+  app.replaceChildren(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "My basket"),
+      h("div", { class: "sub muted" }, "What you chose, and where to buy all of it near you.")),
+    h("div", { class: "row" }, scanButton(), h("a", { class: "button", href: "#/compare" }, "Add products"),
+      basket.length ? h("button", { onclick: () => {
+        setBasket([]); basketPage();
+      } }, "Empty the basket") : null)));
+  if (!basket.length) {
+    app.append(emptyCard("Your basket is empty. ", h("a", { href: "#/compare" }, "Search for a product"), " and tap “+ Add to basket”."));
+    return;
+  }
+  app.append(h("div", { class: "stack" }, placeBar(basketPage), answer, list));
+  const paint = (shop) => list.replaceChildren(basketList(getBasket(), shop));
+  paint(null);
+  addMissingDetails().then((changed) => { if (changed && list.isConnected) paint(shown); });
+
+  let shown = null;  // the shop whose prices are next to the products
+  if (!place) {
+    answer.replaceChildren(emptyCard("Adding up your basket…"));
+    try {
+      const priced = await usualBasket(basket);
+      shown = priced[0]?.items_found ? priced[0] : null;
+      paint(shown);
+      answer.replaceChildren(usualTotals(priced, basket.length));
+    } catch (e) { answer.replaceChildren(emptyCard(e.message)); }
+    return;
+  }
+  answer.replaceChildren(emptyCard("Finding the best shop for your basket…"));
+  let data;
+  try { data = await nearbyPrices(basketCodes(basket), place); } catch (e) { answer.replaceChildren(emptyCard(e.message)); return; }
+  const priced = priceBasket(basket, data.stores.filter((s) => isVisible(s.store)));
+  const choice = chooseBasketPlace(priced);
+  if (!choice) {
+    answer.replaceChildren(emptyCard(`No shop within ${fmtRadius(place.radius)} lists these products. Try a longer distance above.`));
+    return;
+  }
+  const { best, closest, lowest, saving } = choice;
+  const go = best ?? lowest;
+  shown = go.basket;
+  paint(shown);
+  const missing = go.basket.missing.length;
+  answer.replaceChildren(...[
+    h("div", { class: "card best-place" },
+      h("div", {}, h("span", { class: "pill offer" }, "Go here"), shopName(go.store), h("div", { class: "muted" }, distance(go.store), best ? " away" : "")),
+      h("div", { class: "best-price" }, h("b", {}, price(go.price)),
+        h("div", { class: missing ? "missing-text" : "best-text" }, missing
+          ? `Has ${go.basket.items_found} of your ${basket.length} products. No shop nearby has more`
+          : saving > 0 ? `Your whole basket, ${price(saving)} less than the closest shop that has it all`
+          : basket.length === 1 ? "" : "Your whole basket in one shop"))),
+    h("div", { class: "place-cards" },
+      best && closest !== best ? smallPlace(missing ? "Closest with as many products" : "Closest with everything", closest) : null,
+      best && lowest ? smallPlace("Lowest total", lowest) : null),
+    h("div", {}, h("a", { href: "#/nearby" }, "Compare all shops on the map")),
+  ].filter(Boolean));
+}
+
+// Without a location: the basket at each chain's usual (middle) price, as if each chain were one shop.
+async function usualBasket(basket) {
+  const [chains, ...found] = await Promise.all([loadChains(), ...basketCodes(basket, 60).map((code) => getJson(`/api/products?q=${code}&limit=1`))]);
+  const rows = found.flat();
+  return priceBasket(basket, chains.map((c) => ({
+    store: { chain: c.slug, chain_label: c.name, distance_km: 0, precision: "address" },
+    prices: rows.flatMap((r) => r.prices.filter((p) => p.chain === c.slug).map((p) => ({ item_code: r.item_code, price: p.price }))),
+  })));
+}
+function usualTotals(priced, count) {
+  const sold = priced.filter((s) => s.items_found);
+  if (!sold.length) return emptyCard("Only one chain sells each of these products, so there is nothing to compare.");
+  return h("details", { class: "card chain-offers" }, h("summary", {}, `Usual total in each chain (${sold.length})`),
+    ...sold.map((s) => h("div", { class: "chain-offer" }, chainLogo(h, s.store.chain, "small"),
+      h("div", {}, s.store.chain_label, s.complete ? null : h("div", { class: "small missing-text" }, `Has ${s.items_found} of ${count} products`)),
+      h("b", {}, price(s.total)))));
+}
+
+// Each product with its picture and, once a shop is chosen, its price there.
+function basketList(basket, shop) {
+  const prices = Object.fromEntries((shop?.prices ?? []).map((p) => [p.item_code, p.price]));
   return h("div", { class: "card" },
-    h("div", { class: "row", style: "justify-content:space-between" }, h("h2", { style: "margin:0" }, `Basket (${basket.length})`),
-      h("div", { class: "row" }, scanButton(),
-        basket.length ? h("button", { onclick: () => { setBasket([]); nearbyPage(); } }, "Empty") : null)),
-    basket.length
-      ? h("ul", { class: "basket-list" }, ...basket.map((item) => h("li", {},
-          h("span", { dir: "auto" }, item.item_name || item.item_code,
-            item.item_name_en ? h("span", { class: "muted small" }, ` · ${item.item_name_en}`) : null),
-          h("button", { class: "small-btn", "aria-label": "Remove", onclick: () => {
-            setBasket(getBasket().filter((i) => i.item_code !== item.item_code)); nearbyPage();
-          } }, "✕"))))
-      : h("p", { class: "muted" }, "Scan a barcode, or search products on ", h("a", { href: "#/compare" }, "Compare prices"),
-          " and tap “+ Basket”."));
+    h("h2", {}, `${plural(basket.length, "product", "products")}${shop ? ` at ${shop.store.chain_label}` : ""}`),
+    h("ul", { class: "basket-items" }, ...basket.map((item) => h("li", {},
+      productPicture(item),
+      h("a", { class: "product-text", href: productHref({ codes: item.codes ?? [item.item_code] }) },
+        h("div", { class: "title", dir: "auto" }, item.item_name || item.item_code),
+        h("div", { class: "small muted" }, [item.item_name_en, item.per_kilogram ? "Sold by weight" : item.size].filter(Boolean).join(" · "))),
+      !shop ? h("span", {}) : prices[item.item_code] == null ? h("span", { class: "small missing-text" }, "Not listed here")
+        : h("span", { class: "place-price" }, price(prices[item.item_code]), perKg(item.per_kilogram)),
+      h("button", { class: "small-btn", "aria-label": `Remove ${item.item_name || item.item_code}`, onclick: () => {
+        setBasket(getBasket().filter((other) => other.item_code !== item.item_code)); basketPage();
+      } }, "✕")))),
+    shop ? h("div", { class: "basket-total" },
+      h("div", {}, h("b", {}, "Total"), h("div", { class: shop.missing.length ? "small missing-text" : "small muted" },
+        `${shop.missing.length ? `${shop.items_found} of ${basket.length} products` : plural(basket.length, "product", "products")} at ${shop.store.chain_label}${getPlace() ? "" : ", usual price"}`)),
+      h("b", { class: "total-price" }, price(shop.total))) : null,
+    shop && basket.some((item) => item.per_kilogram) ? h("div", { class: "small muted" }, "The total counts 1 kg of each product sold by weight.") : null);
+}
+
+// Products added before the basket kept pictures and sizes: look them up once.
+async function addMissingDetails() {
+  const old = getBasket().filter((item) => item.sold_in === undefined);
+  if (!old.length) return false;
+  const found = await Promise.all(old.map((item) => getJson(`/api/products?q=${item.item_code}&limit=1`)
+    .then((rows) => rows.find((r) => r.item_code === item.item_code)).catch(() => null)));
+  const details = new Map(found.filter(Boolean).map((product) => [product.item_code, basketItem(product)]));
+  if (!details.size) return false;
+  setBasket(getBasket().map((item) => (details.has(item.item_code) ? { ...details.get(item.item_code), codes: item.codes ?? [item.item_code] } : item)));
+  return true;
 }
 
 // ---------------------------------------------------------------- scan
@@ -406,8 +725,7 @@ async function showScanResult(code, scanner) {
   const prices = [...product.prices].sort((a, b) => a.price - b.price);
   const nearby = h("div", { class: "scan-nearby small muted" });
   scanner.showSheet(h("div", {},
-    h("div", { class: "title", dir: "auto" }, product.item_name || product.item_code),
-    h("div", { class: "small muted", dir: "auto" }, [product.item_name_en, product.manufacture_name].filter(Boolean).join(" · ")),
+    h("div", { class: "scan-product" }, productPicture(product), productText({ ...product, codes: [product.item_code] })),
     prices.length
       ? h("div", { class: "scan-prices" }, ...prices.map((p) => h("span", { class: p.price === product.best_price ? "pill offer" : "pill" },
           chainLogo(h, p.chain, "small"), ` ${chainName(p.chain)} ${price(p.price)}`)))
@@ -472,11 +790,11 @@ async function renderNearby(place, basket, results) {
   results.append(loading);
   let data;
   try {
-    data = await postJson("/api/basket/nearby",
-      { item_codes: basket.map((i) => i.item_code), latitude: place.lat, longitude: place.lon, radius_km: place.radius });
+    data = await nearbyPrices(basketCodes(basket), place);
+    data = { items: basket, stores: priceBasket(basket, data.stores) };
   } catch (e) { loading.replaceWith(h("div", { class: "card empty" }, e.message)); return; }
 
-  // The server ranks every store in range; hidden ones are dropped here, keeping that order.
+  // Every store in range, ranked; hidden ones are dropped here, keeping that order.
   const hiddenCount = data.stores.filter((s) => hiddenStores().has(storeKey(s.store))).length;
   const stores = data.stores.filter((s) => isVisible(s.store));
   if (!stores.length) {
@@ -514,7 +832,7 @@ async function showStores(place, loading, summary, entries) {
   const mapBox = h("div", { class: "map card" });
   const shown = entries.slice(0, MAX_CARDS);
   const more = entries.length - shown.length;
-  loading.replaceWith(summary, h("div", { class: "nearby-grid" },
+  loading.replaceWith(summary ?? "", h("div", { class: "nearby-grid" },
     h("div", { class: "map-wrap" }, mapBox),
     h("div", { class: "stack store-list" }, ...shown.map((e) => e.card),
       more > 0 ? h("div", { class: "small muted" }, `…and ${more} more on the map.`) : null)));
@@ -682,7 +1000,7 @@ async function stream(message, sendButton) {
 // ---------------------------------------------------------------- router
 const ROUTES = {
   "": ["home", () => homePage(app, h, getJson, loadChains, searchFor)], overview: ["overview", overviewPage],
-  compare: ["compare", comparePage], nearby: ["nearby", nearbyPage], chat: ["chat", chatPage],
+  compare: ["compare", comparePage], product: ["compare", productPage], basket: ["basket", basketPage], nearby: ["nearby", nearbyPage], chat: ["chat", chatPage],
   admin: ["admin", (parts) => adminPage(app, h, parts[1] === "run" ? Number(parts[2]) : null)],
 };
 function route() {
