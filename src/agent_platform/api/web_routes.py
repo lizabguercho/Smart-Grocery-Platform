@@ -10,10 +10,10 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import pydantic
-from fastapi import APIRouter, FastAPI, Query, Request
+from fastapi import APIRouter, FastAPI, Query, Request, Response
 from fastapi import Path as PathParam
 from fastapi.staticfiles import StaticFiles
 
@@ -454,8 +454,22 @@ def build_web_router() -> APIRouter:
     return router
 
 
+class FreshStaticFiles(StaticFiles):
+    """Static files the browser must check with the server before reusing.
+
+    Without this header browsers guess how long a file stays fresh, so the
+    installed app kept showing the old version for hours after an update. An
+    unchanged file still costs only a short 304 answer.
+    """
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def mount_web_app(app: FastAPI, directory: Path = WEB_DIRECTORY) -> None:
     """Serve the web app at `/`. Mounted last, so every API route wins over it."""
 
     if directory.is_dir():
-        app.mount("/", StaticFiles(directory=directory, html=True), name="web")
+        app.mount("/", FreshStaticFiles(directory=directory, html=True), name="web")
